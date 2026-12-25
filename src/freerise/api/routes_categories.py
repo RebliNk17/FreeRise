@@ -68,6 +68,7 @@ class TxnCategoryIn(BaseModel):
     category_id: int
     remember: bool = True
     apply_to_past: bool = False
+    not_fixed: bool = False  # "זו לא הוצאה קבועה", not only another category
 
 
 class MerchantCategoryIn(BaseModel):
@@ -147,7 +148,7 @@ def categorize_merchant(body: MerchantCategoryIn, db: DB) -> Changed:
 def categorize_transaction(id: int, body: TxnCategoryIn, db: DB) -> Changed:
     get_or_404(db, Transaction, id)
     get_or_404(db, Category, body.category_id)
-    n = set_category(db, id, body.category_id, body.remember, body.apply_to_past)
+    n = set_category(db, id, body.category_id, body.remember, body.apply_to_past, body.not_fixed)
     db.commit()
     return Changed(changed=n)
 

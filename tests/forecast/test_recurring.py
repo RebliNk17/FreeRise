@@ -89,6 +89,24 @@ def test_bimonthly_detected(session):
     assert item.cadence == "bimonthly"
 
 
+def test_yearly_charge_detected_all_year(session):
+    a = _acct(session)
+    _txns(session, a, "insurance", [(date(2024, 11, 20), -900), (date(2025, 11, 18), -960)])
+    # 339 days after the last one: a single charge in the usual lookback
+    [i] = detect_recurring(session, TODAY)
+    assert (i.cadence, i.status, i.last_date) == ("annual", "pending", date(2025, 11, 18))
+    assert i.next_expected_date == date(2026, 11, 16) and i.expected_amount == 960
+
+
+def test_old_habit_and_one_recent_purchase_do_not_repeat(session):
+    a = _acct(session)
+    # monthly until a year and a half ago, then once
+    _txns(session, a, "cafe", _monthly(date(2024, 10, 1), [-30] * 8))
+    _txns(session, a, "cafe", [(date(2026, 10, 1), -30)])
+    _txns(session, a, "shop", [(date(2025, 1, 5), -80), (date(2026, 9, 5), -80)])  # 20 months
+    assert detect_recurring(session, TODAY) == []
+
+
 def test_irregular_not_detected(session):
     acct = _acct(session)
     d = date(2026, 3, 1)
@@ -279,7 +297,12 @@ def test_sheet_category_change_follows_recurring(session):
     t = session.scalar(select(Transaction).where(Transaction.merchant_key == "gym"))
     var = session.scalar(select(Category.id).where(Category.name == "ספורט"))
     fixed = session.scalar(select(Category.id).where(Category.name == "ביטוח"))
-    set_category(session, t.id, var, remember=False)  # "זו לא הוצאה קבועה"
+    assert item.status == "confirmed"  # on its own
+    set_category(session, t.id, var, remember=False)  # "שינוי קטגוריה": still a monthly charge
+    assert item.status == "confirmed"
+    set_category(session, t.id, var, remember=False, not_fixed=True)  # "זו לא הוצאה קבועה"
     assert item.status == "dismissed"
     set_category(session, t.id, fixed, remember=False)  # "זו הוצאה קבועה"
     assert item.status == "confirmed"
+    set_category(session, t.id, var, remember=False)  # out of the fixed ones
+    assert item.status == "dismissed"

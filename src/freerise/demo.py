@@ -45,6 +45,9 @@ ELECTRIC = "חברת החשמל לישראל"
 CELLCOM = "סלקום"
 KINDERGARTEN = "גן הדובונים"
 INSURANCE = "הראל ביטוח"
+NETFLIX = "NETFLIX.COM"
+SPOTIFY = "SPOTIFY"
+GYM = "הולמס פלייס"
 BILL_MAX = "מקס איט פיננסים"
 BILL_ISRA = "ישראכרט"
 BILL_CAL = "חיוב מ-כאל"
@@ -68,6 +71,9 @@ RULES = {
     CELLCOM: "תקשורת",
     KINDERGARTEN: "חינוך",
     INSURANCE: "ביטוח",
+    NETFLIX: "דיגיטל",
+    SPOTIFY: "דיגיטל",
+    GYM: "ספורט",
     BILL_MAX: "חיוב כרטיס אשראי",
     BILL_ISRA: "חיוב כרטיס אשראי",
     BILL_CAL: "חיוב כרטיס אשראי",
@@ -179,6 +185,10 @@ def seed_demo(session: Session, today: date, password: str) -> str:
         add("isra", m.replace(day=rng.randint(1, 28)), -rng.uniform(80, 450), rng.choice(SHOPS))
         add("bank", m.replace(day=25), -6.90, FEE_BANK)
         add("max", m.replace(day=8), -15, FEE_CARD)
+        film = m.replace(day=18)  # went up about a month ago
+        add("isra", film, -69.90 if film > add_months(today, -2) else -54.90, NETFLIX)
+        add("max", m.replace(day=7), -21.90, SPOTIFY)
+        add("max", m.replace(day=14), -249, GYM)
     d = start
     while d <= today:
         add("max", d, -rng.uniform(250, 600), rng.choice(SUPERMARKETS))

@@ -16,6 +16,7 @@ export function illustrationFor(kind: string, severity: Insight["severity"]): Il
   switch (kind) {
     case "category_up":
     case "category_creep":
+    case "price_increase":
       return "spike";
     case "category_down":
     case "installments_stopping":
@@ -30,6 +31,7 @@ export function illustrationFor(kind: string, severity: Insight["severity"]): Il
       return "piggy";
     case "fees":
     case "fixed_not_charged":
+    case "yearly_charge_ahead":
       return "receipt";
     case "unknown_card":
       return "card";

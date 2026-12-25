@@ -7,7 +7,7 @@ from decimal import Decimal
 from itertools import pairwise
 from statistics import median, quantiles
 
-from sqlalchemy import or_, select
+from sqlalchemy import Select, or_, select
 from sqlalchemy.orm import Session, defer
 
 from freerise.cashflow.summary import NOT_COUNTED
@@ -29,6 +29,7 @@ CADENCE_HE = {
     "annual": "כל שנה",
 }
 LOOKBACK_DAYS = 400
+YEARLY_LOOKBACK_DAYS = 800  # a yearly charge and the one before it, all year long
 STATUSES = ("pending", "confirmed", "dismissed")
 CENT = Decimal("0.01")
 SWITCH_DAYS = 60  # how long a "moved to another card" note stays visible
@@ -83,6 +84,8 @@ def _estimate(
         last6 = amounts[-6:]
         q1 = quantiles(last6, n=4, method="inclusive")[0] if len(last6) > 1 else last6[0]
         return Decimal(q1), f"אחוזון 25 של {len(last6)} הכנסות אחרונות"
+    if fixed and len(amounts) == 2:  # yearly: what it costs now, not halfway from last year
+        return amounts[-1], "לפי החיוב האחרון"
     if fixed:
         return median(amounts[-3:]), "חציון 3 חיובים אחרונים"
     target = next_date - timedelta(days=365)
@@ -107,9 +110,17 @@ def _track_account(item: RecurringItem, txns: list[Transaction]) -> None:
     item.account_id = cur
 
 
-def detect_recurring(session: Session, today: date) -> list[RecurringItem]:
-    """Upsert detected items (flush only; caller commits). Returns non-dismissed detections."""
-    rows = session.execute(
+def _by_day(txns: list[Transaction]) -> list[tuple[date, Decimal]]:
+    """Occurrences, oldest first; same-day duplicates are one."""
+    days: dict[date, Decimal] = defaultdict(Decimal)
+    for t in txns:
+        days[t.date] += abs(t.amount)
+    return sorted(days.items())
+
+
+def _countable(*dates) -> Select:
+    """The transactions that may repeat: money that counts, not installments."""
+    return (
         select(Transaction)
         .options(defer(Transaction.raw))
         .join(Account, Account.id == Transaction.account_id)
@@ -118,25 +129,53 @@ def detect_recurring(session: Session, today: date) -> list[RecurringItem]:
             Account.excluded.is_(False),
             or_(Category.id.is_(None), Category.group.not_in(NOT_COUNTED)),
             or_(Transaction.installment_total.is_(None), Transaction.installment_total <= 1),
-            Transaction.date >= today - timedelta(days=LOOKBACK_DAYS),
             Transaction.merchant_key != "",
             Transaction.amount != 0,
+            *dates,
         )
         .order_by(Transaction.date, Transaction.id)
-    ).scalars()
+    )
+
+
+def _year_ago(session: Session, today: date, groups: dict) -> dict[str, list[Transaction]]:
+    """Older charges of merchants seen once in the lookback: a yearly charge shows only once."""
+    once = [k for (k, way), txns in groups.items() if way == "expense" and len(_by_day(txns)) == 1]
+    out: dict[str, list[Transaction]] = defaultdict(list)
+    if not once:
+        return out
+    for t in session.scalars(
+        _countable(
+            Transaction.date < today - timedelta(days=LOOKBACK_DAYS),
+            Transaction.date >= today - timedelta(days=YEARLY_LOOKBACK_DAYS),
+            Transaction.merchant_key.in_(once),
+            Transaction.amount < 0,
+        )
+    ):
+        out[t.merchant_key].append(t)
+    return out
+
+
+def detect_recurring(session: Session, today: date) -> list[RecurringItem]:
+    """Upsert detected items (flush only; caller commits). Returns non-dismissed detections."""
+    rows = session.scalars(_countable(Transaction.date >= today - timedelta(days=LOOKBACK_DAYS)))
 
     groups: dict[tuple[str, str], list[Transaction]] = defaultdict(list)
     for t in rows:
         groups[(t.merchant_key, "expense" if t.amount < 0 else "income")].append(t)
 
+    year_ago = _year_ago(session, today, groups)
+
     existing = {(r.merchant_key, r.direction): r for r in session.scalars(select(RecurringItem))}
     out = []
     for (key, direction), txns in groups.items():
-        by_day: dict[date, Decimal] = defaultdict(Decimal)
-        for t in txns:  # same-day duplicates are one occurrence
-            by_day[t.date] += abs(t.amount)
-        occ = sorted(by_day.items())
+        occ = _by_day(txns)
         found = _cadence([d for d, _ in occ])
+        if not found and direction == "expense" and key in year_ago:
+            txns = year_ago[key] + txns
+            occ = _by_day(txns)
+            found = _cadence([d for d, _ in occ])
+            if found and found[0] != "annual":  # an old habit, not a yearly charge
+                continue
         if not found:
             continue
         cadence, gap = found

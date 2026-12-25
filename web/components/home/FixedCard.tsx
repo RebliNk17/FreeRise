@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { EllipsisVertical } from "lucide-react";
+import Link from "next/link";
+import { ChevronLeft, EllipsisVertical } from "lucide-react";
 import { Money } from "@/components/Amount";
 import { Card } from "@/components/Card";
 import { categoryLabel, formatDate } from "@/lib/format";
@@ -24,6 +25,9 @@ export function FixedCard({ f }: { f: HomeData["fixed"] }) {
           </div>
         </Expander>
       )}
+      <Link href="/subscriptions" className="link flex min-h-11 items-center gap-1 border-t border-hairline px-1 pt-1.5">
+        המנויים, וכמה הם עולים בשנה <ChevronLeft size={16} aria-hidden />
+      </Link>
     </Card>
   );
 }

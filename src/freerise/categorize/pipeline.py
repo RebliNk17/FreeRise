@@ -222,6 +222,30 @@ def _remember(session: Session, merchant_key: str, category_id: int) -> None:
         )
 
 
+def _refile_recurring(session: Session, merchant_key: str) -> None:
+    """The merchant's detected charge is filed like its latest one, without waiting for a sync."""
+    latest = (
+        select(Transaction.category_id)
+        .where(
+            Transaction.merchant_key == merchant_key,
+            Transaction.amount < 0,
+            or_(Transaction.installment_total.is_(None), Transaction.installment_total <= 1),
+        )
+        .order_by(Transaction.date.desc(), Transaction.id.desc())
+        .limit(1)
+    )
+    session.execute(
+        update(RecurringItem)
+        .where(
+            RecurringItem.merchant_key == merchant_key,
+            RecurringItem.direction == "expense",
+            RecurringItem.user_defined.is_(False),
+        )
+        .values(category_id=latest.scalar_subquery())
+        .execution_options(synchronize_session=False)
+    )
+
+
 def set_merchant_category(
     session: Session,
     merchant_key: str,
@@ -244,16 +268,25 @@ def set_merchant_category(
         .values(category_id=category_id, category_source="rule")
     )
     session.flush()
+    _refile_recurring(session, merchant_key)
     session.expire_all()
     return res.rowcount
 
 
-def _follow_recurring(session: Session, merchant_key: str, category_id: int) -> None:
-    """ "זו לא הוצאה קבועה" (moved to variable) dismisses the merchant's detected fixed item;
-    "זו הוצאה קבועה" (moved to fixed) confirms it. User-defined items are left alone."""
+def _follow_recurring(
+    session: Session, merchant_key: str, old: int | None, new: int, not_fixed: bool
+) -> None:
+    """ "זו לא הוצאה קבועה" (or a move from a fixed category to a variable one) dismisses the
+    merchant's detected fixed item; a move to a fixed category confirms it. Only refiled among
+    the variable ones, it stays what it was: a gym is still a monthly charge under ספורט.
+    User-defined items are left alone."""
     if not merchant_key:
         return
-    group = session.scalar(select(Category.group).where(Category.id == category_id))
+    group = dict(
+        session.execute(
+            select(Category.id, Category.group).where(Category.id.in_([old, new]))
+        ).all()
+    )
     item = session.scalar(
         select(RecurringItem).where(
             RecurringItem.merchant_key == merchant_key, RecurringItem.direction == "expense"
@@ -261,9 +294,9 @@ def _follow_recurring(session: Session, merchant_key: str, category_id: int) -> 
     )
     if item is None or item.user_defined:
         return
-    if group == "variable" and item.status != "dismissed":
+    if group[new] == "variable" and (not_fixed or group.get(old) == "fixed"):
         item.status = "dismissed"
-    elif group == "fixed" and item.status != "confirmed":
+    elif group[new] == "fixed":
         item.status = "confirmed"
 
 
@@ -364,14 +397,16 @@ def set_category(
     category_id: int,
     remember: bool = True,
     apply_to_past: bool = False,
+    not_fixed: bool = False,
 ) -> int:
-    """Manual change. Returns rows changed (the transaction itself plus any applied to past)."""
+    """Manual change. Returns rows changed (the transaction itself plus any applied to past).
+    not_fixed: the user says it isn't a fixed expense, whatever it's filed under."""
     txn = session.get(Transaction, txn_id)
     if txn is None:
         raise ValueError(f"transaction {txn_id} not found")
+    _follow_recurring(session, txn.merchant_key, txn.category_id, category_id, not_fixed)
     txn.category_id, txn.category_source = category_id, "manual"
     changed = 1
-    _follow_recurring(session, txn.merchant_key, category_id)
     if remember and txn.merchant_key:
         _remember(session, txn.merchant_key, category_id)
     if apply_to_past and txn.merchant_key:
@@ -386,5 +421,7 @@ def set_category(
         )
         changed += res.rowcount
     session.flush()
+    if txn.merchant_key:
+        _refile_recurring(session, txn.merchant_key)
     session.expire_all()
     return changed

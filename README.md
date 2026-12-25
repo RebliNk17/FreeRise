@@ -33,7 +33,11 @@
   with the card company's own category as a fallback. Your choices always win, and you can import
   your categories from RiseUp.
 - **Bank balances and upcoming card charges**, card by card.
-- **Forecast** of next month: recurring charges, installments that end, and fixed income.
+- **Forecast** of how this month will end and what next month brings: recurring charges,
+  installments that end, and fixed income.
+- **Subscriptions**: what each one costs a year, which got more expensive, and yearly charges
+  before they come.
+- **Yearly summary** by category and month, compared with the year before.
 - **Card-bill reconciliation**: matches the debits on your bank account with the card statements.
 - **Insights and notifications**, in the app and on Telegram.
 - **Savings plans**, a what-if calculator and **pension tracking**.

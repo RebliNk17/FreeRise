@@ -535,7 +535,10 @@ def test_yearly_charge_ahead(session):
         ("small", date(2026, 11, 1), 40),
     ):
         _rec(session, key, "expense", amount, day, account=a)
-        session.query(RecurringItem).filter_by(merchant_key=key).update({"cadence": "annual"})
+        session.query(RecurringItem).filter_by(merchant_key=key).update(
+            {"cadence": "annual", "last_date": day.replace(year=day.year - 1)}
+        )
     found = [i for i in engine.run(session, TODAY) if i.kind == "yearly_charge_ahead"]
     assert [i.title for i in found] == ["בקרוב: car"]
     assert "10.11" in found[0].body and "₪3,200" in found[0].body
+    assert found[0].link == "/subscriptions"

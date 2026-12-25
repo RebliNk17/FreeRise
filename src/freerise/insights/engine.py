@@ -26,6 +26,7 @@ from freerise.cashflow.plan import (
 )
 from freerise.cashflow.summary import UNCATEGORIZED, CycleSummary
 from freerise.forecast.next_cycle import installments_ending
+from freerise.forecast.subscriptions import RARE, Subscription, subscriptions
 from freerise.models import (
     Account,
     Category,
@@ -66,9 +67,17 @@ class Insight:
     actions: list[dict] | None = None
 
 
+SYMBOLS = {"ILS": "₪", "USD": "$", "EUR": "€", "GBP": "£"}
+
+
+def money(x, currency: str) -> str:
+    """Exact, never rounded: ₪17.9, $1,000, 1,234.56 CHF."""
+    n = f"{Decimal(x):,.2f}".rstrip("0").rstrip(".")
+    return SYMBOLS[currency] + n if currency in SYMBOLS else f"{n} {currency}"
+
+
 def ils(x) -> str:
-    """Exact, never rounded (money): ₪17.9, ₪1,000, ₪1,234.56."""
-    return "₪" + f"{Decimal(x):,.2f}".rstrip("0").rstrip(".")
+    return money(x, "ILS")
 
 
 def group_total(s: CycleSummary, g: str) -> Decimal:
@@ -92,6 +101,10 @@ class Ctx:
     @cached_property
     def balances(self) -> Balances:
         return balances(self.session, self.cycle, self.today)
+
+    @cached_property
+    def subscriptions(self) -> list[Subscription]:
+        return subscriptions(self.session, self.today)
 
     @property
     def days(self) -> int:
@@ -216,7 +229,7 @@ def goal_status(ctx: Ctx) -> list[Insight]:
                 "goal_on_track",
                 "positive",
                 "בדרך ליעד",
-                f"לפי קצב ההוצאות החודש ייסגר עם כ-{ils(end)}, מעל היעד של {ils(goal)}.",
+                f"לפי קצב ההוצאות, החודש ייסגר עם כ-{ils(end)}, מעל היעד של {ils(goal)}.",
                 amount=end - goal,
             )
         ]
@@ -228,7 +241,7 @@ def goal_status(ctx: Ctx) -> list[Insight]:
             "goal_at_risk",
             "warning",
             "היעד החודשי בסכנה",
-            f"לפי קצב ההוצאות יחסרו כ-{ils(goal - end)} כדי להגיע ליעד של {ils(goal)}.",
+            f"לפי קצב ההוצאות, יחסרו כ-{ils(goal - end)} כדי להגיע ליעד של {ils(goal)}.",
             "לתקציב השבועי",
             "/home",
             goal - end,
@@ -363,7 +376,9 @@ def fixed_heavy(ctx: Ctx) -> list[Insight]:
             "הקבועות לוקחות את רוב ההכנסה",
             f"בערך {fixed / inc:.0%} מההכנסה החודשית הולכים להוצאות קבועות. "
             "שווה לעבור על המנויים וההלוואות ולבדוק מה אפשר להוריד.",
-            amount=fixed,
+            "לכל החיובים הקבועים",
+            "/subscriptions",
+            fixed,
         )
     ]
 
@@ -567,63 +582,27 @@ def installments_stopping(ctx: Ctx) -> list[Insight]:
     ]
 
 
-PRICE_DAYS = 45  # a price change older than this is no longer news
-PRICE_BACK = 200  # how far back the old price is looked for
+PRICE_DAYS = 45  # a price rise older than this is no longer news
 
 
 def price_increase(ctx: Ctx) -> list[Insight]:
-    """A subscription or another fixed charge that went up: the same amount at least twice in a
-    row, then higher ones. Bills that change every time (electricity, water) never match."""
-    items = {
-        r.merchant_key: r
-        for r in ctx.session.scalars(
-            select(RecurringItem).where(
-                RecurringItem.direction == "expense",
-                RecurringItem.status != "dismissed",
-                RecurringItem.cadence == "monthly",
-            )
-        )
-    }
-    if not items:
-        return []
-    charges: dict[str, list[tuple[date, Decimal]]] = {}
-    for key, d, amount in ctx.session.execute(
-        select(Transaction.merchant_key, Transaction.date, -Transaction.amount)
-        .join(Account, Account.id == Transaction.account_id)
-        .where(
-            counted(),
-            Transaction.merchant_key.in_(items),
-            Transaction.amount < 0,
-            Transaction.status == "completed",
-            Transaction.date > ctx.today - timedelta(days=PRICE_BACK),
-        )
-        .order_by(Transaction.date, Transaction.id)
-    ):
-        charges.setdefault(key, []).append((d, amount))
+    """A subscription or another fixed charge that went up."""
     out = []
-    for key, occ in charges.items():
-        if len({d for d, _ in occ}) < len(occ):
-            continue  # two plans on one day: can't tell which one changed
-        new = occ[-1][1]
-        since = len(occ) - 1
-        while since > 0 and occ[since - 1][1] == new:
-            since -= 1
-        before = [a for _, a in occ[max(0, since - 2) : since]]
-        if len(before) < 2 or before[0] != before[1]:
+    for x in ctx.subscriptions:
+        if x.stopped or x.rise is None or (ctx.today - x.rise.since).days > PRICE_DAYS:
             continue
-        old, day = before[0], occ[since][0]
-        if new - old < 3 or new < old * Decimal("1.03") or (ctx.today - day).days > PRICE_DAYS:
-            continue
-        label, more = items[key].label, new - old
+        old, new = (money(p, x.rise.currency) for p in (x.rise.old, x.rise.new))
         out.append(
             Insight(
-                f"price_increase:{items[key].id}:{new}",
+                f"price_increase:{x.id}:{x.rise.new}",
                 "price_increase",
                 "warning",
-                f"{label} התייקר",
-                f"החיוב החודשי של {label} עלה מ־{ils(old)} ל־{ils(new)}, "
-                f"עוד {ils(more * 12)} בשנה. שווה לבדוק אם יש מסלול זול יותר או לבקש הנחה.",
-                amount=more * 12,
+                f"{x.label} התייקר",
+                f"החיוב של {x.label} עלה מ־{old} ל־{new}, עוד {ils(x.rise_yearly)} בשנה. "
+                "שווה לבדוק אם יש מסלול זול יותר או לבקש הנחה.",
+                "לכל המנויים",
+                "/subscriptions",
+                x.rise_yearly,
             )
         )
     return out
@@ -637,27 +616,22 @@ def yearly_charge_ahead(ctx: Ctx) -> list[Insight]:
     """A once or twice a year charge (insurance, membership) coming up: easy to forget, and
     this is the time to compare prices or cancel."""
     out = []
-    for r in ctx.session.scalars(
-        select(RecurringItem).where(
-            RecurringItem.direction == "expense",
-            RecurringItem.status != "dismissed",
-            RecurringItem.cadence.in_(("semiannual", "annual")),
-            RecurringItem.expected_amount >= YEARLY_MIN,
-            RecurringItem.next_expected_date.between(
-                ctx.today, ctx.today + timedelta(days=YEARLY_AHEAD)
-            ),
-        )
-    ):
-        often = "פעם בשנה" if r.cadence == "annual" else "פעם בחצי שנה"
+    for x in ctx.subscriptions:
+        days = (x.next_date - ctx.today).days
+        if x.cadence not in RARE or x.amount < YEARLY_MIN or not 0 <= days <= YEARLY_AHEAD:
+            continue
+        often = "פעם בשנה" if x.cadence == "annual" else "פעם בחצי שנה"
         out.append(
             Insight(
-                f"yearly_charge_ahead:{r.id}:{r.next_expected_date:%Y-%m}",
+                f"yearly_charge_ahead:{x.id}:{x.next_date:%Y-%m}",
                 "yearly_charge_ahead",
                 "info",
-                f"בקרוב: {r.label}",
-                f"החיוב של {r.label} יורד {often}, וצפוי לרדת בסביבות {r.next_expected_date:%d.%m} "
-                f"בסך של כ־{ils(r.expected_amount)}. זה הזמן להשוות מחירים או לבטל.",
-                amount=r.expected_amount,
+                f"בקרוב: {x.label}",
+                f"החיוב של {x.label} יורד {often}, וצפוי לרדת בסביבות {x.next_date:%d.%m} "
+                f"בסך של כ־{ils(x.amount)}. זה הזמן להשוות מחירים או לבטל.",
+                "לכל המנויים",
+                "/subscriptions",
+                x.amount,
             )
         )
     return out
