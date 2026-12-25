@@ -6,6 +6,8 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   reactCompiler: true,
+  // No next/image here: with this, the public /_next/image endpoint that serves it is off too.
+  images: { unoptimized: true },
   turbopack: {
     rules: {
       "*.css": {

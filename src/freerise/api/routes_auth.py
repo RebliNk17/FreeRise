@@ -205,6 +205,9 @@ def invite_info(token: str, db: DB) -> dict[str, str]:
 @router.post("/join", status_code=201)
 def join(body: Joining, db: DB, response: Response) -> TotpSetup:
     """Open to whoever holds a live invite: it makes one login, signs it in, and is spent."""
+    # Before anything else: without an invite, "username taken" would tell strangers who has a login.
+    if invite_for_token(db, body.token) is None:
+        raise HTTPException(404, "invite expired or used")
     if db.scalars(select(User).where(User.username == body.username)).first():
         raise HTTPException(409, "username taken")
     if not claim_invite(db, body.token):
