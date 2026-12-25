@@ -19,6 +19,7 @@ from freerise.auth import (
     invite_for_token,
     revoke,
     set_password,
+    verify_login,
     verify_password,
     verify_user_totp,
 )
@@ -54,9 +55,9 @@ def _claim_attempt(username: str) -> bool:
 
 
 class Login(BaseModel):
-    username: str
-    password: str
-    totp: str = ""
+    username: str = Field(max_length=200)  # bounded: hashed / kept in _failures before any check
+    password: str = Field(max_length=1000)
+    totp: str = Field("", max_length=20)
 
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
@@ -117,8 +118,7 @@ def login(body: Login, db: DB, response: Response) -> None:
         raise HTTPException(429, "too many attempts")
     user = db.scalars(select(User).where(User.username == body.username)).first()
     if not (
-        user
-        and verify_password(user.password_hash, body.password)
+        verify_login(user, body.password)
         and (not totp_required() or verify_user_totp(user, body.totp))
     ):
         raise HTTPException(401, "invalid credentials")  # provisional failure stays

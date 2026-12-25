@@ -27,6 +27,16 @@ def verify_password(h: str, p: str) -> bool:
         return False
 
 
+# Checked when the username is unknown, so a login takes as long either way and can't be used to
+# find out which usernames exist.
+_NOBODY = _ph.hash(secrets.token_urlsafe(16))
+
+
+def verify_login(user: User | None, password: str) -> bool:
+    ok = verify_password(user.password_hash if user else _NOBODY, password)
+    return ok and user is not None
+
+
 def new_totp_secret() -> str:
     return pyotp.random_base32()
 

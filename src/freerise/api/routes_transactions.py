@@ -392,6 +392,11 @@ CSV_HEADER = ("תאריך", "תאריך חיוב", "תיאור", "קטגוריה
 STATUS_HE = {"pending": "בקליטה", "completed": "סופית"}
 
 
+def _cell(s: str) -> str:
+    """Text from a merchant or a note that a spreadsheet would run as a formula stays text."""
+    return "'" + s if s.lstrip()[:1] in ("=", "+", "-", "@") else s
+
+
 @router.get("/transactions/export.csv")
 def export_transactions(db: DB, f: Annotated[TxnFilters, Query()]) -> Response:
     """The filtered transactions as CSV for Excel: UTF-8 BOM, Hebrew headers, newest first."""
@@ -414,12 +419,12 @@ def export_transactions(db: DB, f: Annotated[TxnFilters, Query()]) -> Response:
             (
                 t.date.isoformat(),
                 t.processed_date.isoformat(),
-                t.description,
-                category,
+                _cell(t.description),
+                _cell(category),
                 f"{t.amount:.2f}",
                 account_label(acct).replace("\u2066", "").replace("\u2069", ""),
                 account_holder(acct),
-                t.note or "",
+                _cell(t.note or ""),
                 STATUS_HE.get(t.status, t.status),
             )
         )

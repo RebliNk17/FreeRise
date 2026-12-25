@@ -29,7 +29,7 @@
 - **A home screen for the month**: what's left to spend this week, your month-end goal,
   variable spending week by week, the categories you track, fixed expenses, income, and a chart
   of where the money went. The month follows your pay cycle, not the calendar.
-- **Auto-categorization** out of the box: about 950 built-in rules for common Israeli merchants,
+- **Auto-categorization** out of the box: about 1,000 built-in rules for common Israeli merchants,
   with the card company's own category as a fallback. Your choices always win, and you can import
   your categories from RiseUp.
 - **Bank balances and upcoming card charges**, card by card.
