@@ -38,6 +38,11 @@ notification asks the owner to check the login on the provider's site and press 
 successful run (manual sync or verify) resumes scheduling. Recognised wrong-password / blocked
 errors still disable the connection outright, as before.
 
+**Charges billed in another currency**: Max can bill a card in dollars or euros. `sync/fx.py` stores
+them in shekels at the ECB rate of the purchase day (api.frankfurter.dev; only the currency and the
+date are sent), so the amount is an estimate of what the bank debits. With no rate the sync fails and
+is retried, rather than counting $12 as ₪12.
+
 Env: `FREERISE_CHROME_PATH` (default: macOS Chrome, `/opt/google/chrome/chrome` on Linux),
 `FREERISE_SCRAPER_PROXY` (Chrome `--proxy-server`, Node's env proxy for API calls, and the Python
 package's HTTP client),
@@ -56,6 +61,8 @@ and the bridge uses the installed Google Chrome instead.
 
 1. Bump the **exact** version in `bridge/package.json` (no `^`/`~`), then
    `PUPPETEER_SKIP_DOWNLOAD=1 npm install --ignore-scripts` and commit `package-lock.json`.
+   The `overrides` there replace vulnerable packages puppeteer pins; drop them once a new version
+   passes `npm audit --omit=dev` without them.
 2. Diff the published code against the previous pin, e.g.
    `npm diff --diff=israeli-bank-scrapers@OLD --diff=israeli-bank-scrapers@NEW` (the `lib/*.js`
    files carry the TypeScript source in their inline source maps). Review:
