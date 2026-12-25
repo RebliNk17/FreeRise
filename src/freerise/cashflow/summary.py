@@ -1,8 +1,9 @@
+from collections import defaultdict
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Literal
 
-from sqlalchemy import select
+from sqlalchemy import case, func, select, text
 from sqlalchemy.orm import Session
 
 from freerise.cashflow.cycles import Cycle, get_start_day, prev_cycle
@@ -84,60 +85,107 @@ class CycleSummary:
 
 
 def cycle_summary(session: Session, cycle: Cycle) -> CycleSummary:
-    p = txn_parts()  # a split txn counts as its parts
-    rows = session.execute(
-        select(Transaction, Category, p.c.amount)
-        .join(p, p.c.txn_id == Transaction.id)
-        .join(Account, Account.id == Transaction.account_id)
-        .outerjoin(Category, Category.id == p.c.category_id)
-        .where(
-            counted(),
-            Transaction.effective_date >= cycle.start,
-            Transaction.effective_date <= cycle.end,
-        )
-    ).all()
+    return cycle_summaries(session, [cycle])[0]
+
+
+def cycle_summaries(session: Session, cycles: list[Cycle]) -> list[CycleSummary]:
+    """One CycleSummary per cycle, in the given order. The database adds up all of them at once:
+    a screen that compares months shouldn't load every transaction of every month."""
+    if not cycles:
+        return []
     fixed_keys = set(
         session.scalars(
             select(RecurringItem.merchant_key).where(
-                RecurringItem.direction == "income", RecurringItem.status != "dismissed"
+                RecurringItem.direction == "income",
+                RecurringItem.status != "dismissed",
+                RecurringItem.merchant_key != "",
             )
         )
     )
+    in_range = (
+        Transaction.effective_date >= min(c.start for c in cycles),
+        Transaction.effective_date <= max(c.end for c in cycles),
+    )
+    which = case(
+        *((Transaction.effective_date.between(c.start, c.end), i) for i, c in enumerate(cycles))
+    )
+    p = txn_parts()  # a split txn counts as its parts
+    # Everything bucket() looks at, so each group of rows falls in one bucket.
+    keys = select(
+        which.label("cycle"),
+        p.c.category_id,
+        (p.c.amount > 0).label("positive"),
+        func.coalesce(Transaction.installment_total > 1, False).label("installment"),
+        Transaction.merchant_key.in_(recurring_expense_keys(session)).label("recurring"),
+        Transaction.merchant_key.in_(fixed_keys).label("fixed_income"),
+        p.c.amount,
+    )
+    q = (
+        keys.join(p, p.c.txn_id == Transaction.id)
+        .join(Account, Account.id == Transaction.account_id)
+        .where(counted(), *in_range)
+        .subquery()
+    )
+    by = (
+        q.c.cycle,
+        q.c.category_id,
+        q.c.positive,
+        q.c.installment,
+        q.c.recurring,
+        q.c.fixed_income,
+    )
+    rows = session.execute(
+        select(*by, func.sum(q.c.amount), func.count())
+        .where(q.c.cycle.is_not(None))
+        .group_by(*by)
+        .order_by(*by)
+    ).all()
+    pending = dict(
+        session.execute(
+            select(which, func.count())
+            .select_from(Transaction)
+            .join(Account, Account.id == Transaction.account_id)
+            .where(counted(), Transaction.status == "pending", *in_range)
+            .group_by(text("1"))
+        ).all()
+    )
+    cats = {c.id: c for c in session.scalars(select(Category))}
+    per_cycle: dict[int, list] = defaultdict(list)
+    for i, *rest in rows:
+        per_cycle[i].append(rest)
+    return [_summary(c, per_cycle[i], cats, pending.get(i, 0)) for i, c in enumerate(cycles)]
 
-    rec = recurring_expense_keys(session)
 
+def _summary(cycle: Cycle, rows: list, cats: dict[int, Category], pending: int) -> CycleSummary:
     # (group, category_id, name) -> [signed sum, count]
     acc: dict[tuple[str, int | None, str], list] = {}
     unc_total, unc_count, income_fixed = Decimal(0), 0, Decimal(0)
-    pending: set[int] = set()
-    for t, cat, amount in rows:
-        if t.status == "pending":
-            pending.add(t.id)
-        g = bucket(cat.group if cat else None, amount, t.installment_total, t.merchant_key in rec)
-        if g is None:  # transfer / card_bill / ignore
+    for cid, positive, installment, recurring, fixed_income, amount, n in rows:
+        cat = cats.get(cid)
+        g = bucket(
+            cat.group if cat else None, 1 if positive else -1, 2 if installment else None, recurring
+        )
+        if g is None:  # card_bill / ignore
             continue
         if cat is None:
             unc_total += abs(amount)
-            unc_count += 1
-            key = (g, None, UNCATEGORIZED)
-        else:
-            key = (g, cat.id, cat.name)
-        if key[0] == "income" and t.merchant_key and t.merchant_key in fixed_keys:
+            unc_count += n
+        if g == "income" and fixed_income:
             income_fixed += amount
-        e = acc.setdefault(key, [Decimal(0), 0])
+        e = acc.setdefault((g, cid, cat.name if cat else UNCATEGORIZED), [Decimal(0), 0])
         e[0] += amount
-        e[1] += 1
+        e[1] += n
 
     groups = []
     for g in GROUPS:
         sign = 1 if g == "income" else -1  # spending reported positive
-        cats = [
+        totals = [
             CategoryTotal(cid, name, sign * v[0], v[1])
             for (grp, cid, name), v in acc.items()
             if grp == g
         ]
-        cats.sort(key=lambda c: c.total, reverse=True)
-        groups.append(GroupSummary(g, sum((c.total for c in cats), Decimal(0)), cats))
+        totals.sort(key=lambda c: c.total, reverse=True)
+        groups.append(GroupSummary(g, sum((c.total for c in totals), Decimal(0)), totals))
     by = {g.group: g.total for g in groups}
     spending = by["fixed"] + by["variable"] + by["savings"]
     net = by["income"] - spending
@@ -150,7 +198,7 @@ def cycle_summary(session: Session, cycle: Cycle) -> CycleSummary:
         groups,
         unc_total,
         unc_count,
-        len(pending),
+        pending,
         income_fixed,
         by["income"] - income_fixed,
     )
@@ -161,4 +209,5 @@ def cycle_history(session: Session, end_cycle: Cycle, n: int = 6) -> list[tuple[
     cycles = [end_cycle]
     for _ in range(n - 1):
         cycles.append(prev_cycle(cycles[-1], start_day))
-    return [(c, cycle_summary(session, c).net) for c in reversed(cycles)]
+    cycles.reverse()
+    return [(s.cycle, s.net) for s in cycle_summaries(session, cycles)]

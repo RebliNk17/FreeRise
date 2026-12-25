@@ -483,3 +483,50 @@ def test_card_mismatch(session, monkeypatch):
     assert "חיוב ישראכרט 1234 מהבנק" in i.body and "גבוה ב־₪340" in i.body
     monkeypatch.setattr(engine, "cards_synced_after", lambda *a: False)  # card not synced yet
     assert "card_mismatch" not in _kinds(session)
+
+
+def _charges(session, a, key, *amounts, cadence="monthly"):
+    """Monthly charges, the last on 15.10.2026, and the recurring item they make."""
+    n = len(amounts)
+    for i, x in enumerate(amounts):
+        _tx(session, a, date(2026, 10 - (n - 1 - i), 15), -Decimal(str(x)), "דיגיטל", key)
+    _rec(session, key, "expense", amounts[-1], date(2026, 11, 15), account=a)
+
+
+def test_price_increase(session):
+    a = _acct(session)
+    _charges(session, a, "netflix", "54.9", "54.9", "54.9", "69.9")
+    i = _kinds(session)["price_increase"]
+    assert i.title == "netflix התייקר" and i.amount == 180  # 15 a month
+    assert "₪54.9" in i.body and "₪69.9" in i.body
+
+
+def test_price_increase_quiet(session):
+    a = _acct(session)
+    _charges(session, a, "same", 50, 50, 50, 50)
+    _charges(session, a, "electricity", 410, 380, 520, 610)  # changes every time
+    _charges(session, a, "cheaper", 60, 60, 60, 40)
+    _charges(session, a, "cents", 50, 50, 50, "50.9")
+    _charges(session, a, "old news", 50, 50, 70, 70, 70, 70)
+    assert "price_increase" not in _kinds(session)
+
+
+def test_price_increase_two_plans_a_day(session):
+    a = _acct(session)
+    _charges(session, a, "phone", 30, 30, 30, 90)
+    _tx(session, a, date(2026, 10, 15), -30, "תקשורת", "phone")
+    assert "price_increase" not in _kinds(session)
+
+
+def test_yearly_charge_ahead(session):
+    a = _acct(session)
+    for key, day, amount in (
+        ("car", date(2026, 11, 10), 3200),
+        ("far", date(2027, 2, 1), 900),
+        ("small", date(2026, 11, 1), 40),
+    ):
+        _rec(session, key, "expense", amount, day, account=a)
+        session.query(RecurringItem).filter_by(merchant_key=key).update({"cadence": "annual"})
+    found = [i for i in engine.run(session, TODAY) if i.kind == "yearly_charge_ahead"]
+    assert [i.title for i in found] == ["בקרוב: car"]
+    assert "10.11" in found[0].body and "₪3,200" in found[0].body

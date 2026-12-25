@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from freerise.cashflow.cycles import Cycle, cycle_for, get_start_day, next_cycle
-from freerise.cashflow.summary import UNCATEGORIZED, CycleSummary, cycle_summary
+from freerise.cashflow.summary import UNCATEGORIZED, CycleSummary, cycle_summaries
 from freerise.insights.engine import group_total, history
 from freerise.models import Account, Transaction
 from freerise.view import counted
@@ -92,10 +92,11 @@ def progress(session: Session, today: date) -> Progress:
     )
     cumulative = Decimal(0)
     if first:
-        c = cycle_for(first, start_day)
+        cycles, c = [], cycle_for(first, start_day)
         while c.start < cycle.start:
-            cumulative += cycle_summary(session, c).net
+            cycles.append(c)
             c = next_cycle(c, start_day)
+        cumulative = sum((s.net for s in cycle_summaries(session, cycles)), cumulative)
     return Progress(
         [(s.cycle, s.net) for s in reversed(hist)],
         _avg(nets),

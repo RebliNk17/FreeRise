@@ -26,6 +26,10 @@ DEFAULT_CATEGORIES: list[tuple[str, str]] = [
     ("קניות", "variable"),
     ("פארמה", "variable"),
     ("תיירות", "variable"),
+    ("טיפוח", "variable"),
+    ("ילדים", "variable"),
+    ("חיות מחמד", "variable"),
+    ("מתנות ותרומות", "variable"),
     ("תשלומים", "fixed"),  # installments: known in advance (migration 0024)
     ("כללי", "variable"),
     ("השקעה וחיסכון", "savings"),

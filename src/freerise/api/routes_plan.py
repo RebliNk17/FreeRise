@@ -110,7 +110,7 @@ def _account(a: Account, bal: Decimal | None, as_of: datetime | None) -> Balance
 
 
 def _balances(db: DB, cycle) -> Balances:
-    b = balances(db, cycle)
+    b = balances(db, cycle, today())
     return Balances(
         bank_total=b.bank_total or 0,
         accounts=[_account(a, bal, as_of) for a, bal, as_of in b.banks],

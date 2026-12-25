@@ -222,3 +222,17 @@ def test_apply_defaults_syncs_only_default_rules(session, cat):
         select(func.count()).select_from(MerchantRule).where(MerchantRule.source == "default")
     )
     assert n == len(PAIRS) - 1  # spotify is the user's now
+
+
+def test_newer_categories():
+    for desc, want in {
+        "מספרת דני": "טיפוח",
+        "מרפאה וטרינרית השרון": "חיות מחמד",
+        "תרומת בית חולים": "מתנות ותרומות",
+        "BUYME": "מתנות ותרומות",
+        "קייטנת הקיץ": "ילדים",
+        "צהרון ויצו": "חינוך",
+        "סופר פארם": "פארמה",
+        "מעדני הגן": "כלכלה",
+    }.items():
+        assert match_default(desc) == want, desc

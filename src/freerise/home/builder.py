@@ -11,13 +11,12 @@ from decimal import Decimal
 from statistics import median
 from typing import Literal
 
-from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, defer
 
 from freerise.accounts import account_holders, account_labels
 from freerise.cashflow.cycles import (
     Cycle,
-    cycle_for,
     cycle_shift,
     get_start_day,
     next_cycle,
@@ -30,14 +29,19 @@ from freerise.cashflow.plan import (
     HISTORY,
     clamp,
     cycle_plan,
-    history,
     projected_month_end,
     split_by_days,
     uses_history_pace,
     week_spans,
 )
 from freerise.cashflow.savings import monthly_total, plan_statuses
-from freerise.cashflow.summary import GROUPS, UNCATEGORIZED, bucket, recurring_expense_keys
+from freerise.cashflow.summary import (
+    UNCATEGORIZED,
+    CycleSummary,
+    bucket,
+    cycle_summaries,
+    recurring_expense_keys,
+)
 from freerise.forecast.next_cycle import ExpectedLine, expected_in_cycle
 from freerise.models import (
     Account,
@@ -394,47 +398,9 @@ def _groups(
     return out
 
 
-def _history(
-    session: Session, cycles: list[Cycle], start_day: int
-) -> tuple[list[dict[int, Decimal]], list[bool]]:
-    """Per past cycle: variable spending by category, and whether the cycle has any data."""
-    idx = {c.start: i for i, c in enumerate(cycles)}
-    var: list[dict[int, Decimal]] = [defaultdict(Decimal) for _ in cycles]
-    has = [False] * len(cycles)
-    p = txn_parts()
-    rec = recurring_expense_keys(session)
-    rows = session.execute(
-        select(
-            Transaction.effective_date,
-            p.c.category_id,
-            Category.group,
-            Transaction.installment_total,
-            Transaction.merchant_key,
-            func.sum(p.c.amount),
-        )
-        .join(p, p.c.txn_id == Transaction.id)
-        .join(Account, Account.id == Transaction.account_id)
-        .outerjoin(Category, Category.id == p.c.category_id)
-        .where(
-            counted(),
-            Transaction.effective_date >= cycles[0].start,
-            Transaction.effective_date <= cycles[-1].end,
-            or_(Category.id.is_(None), Category.group.in_(GROUPS)),
-        )
-        .group_by(
-            Transaction.effective_date,
-            p.c.category_id,
-            Category.group,
-            Transaction.installment_total,
-            Transaction.merchant_key,
-        )
-    )
-    for d, cid, group, inst, key, total in rows:
-        i = idx[cycle_for(d, start_day).start]
-        has[i] = True
-        if group == "variable" and bucket(group, total, inst, key in rec) == "variable":
-            var[i][cid] -= total
-    return var, has
+def _variable_by_category(s: CycleSummary) -> dict[int | None, Decimal]:
+    g = next(x for x in s.groups if x.group == "variable")
+    return {c.category_id: c.total for c in g.categories}
 
 
 def _seed_tracking(
@@ -521,6 +487,7 @@ def build_home(session: Session, cycle: Cycle, today: date) -> Home:
         out = []
         for t, cid, amount in session.execute(
             select(Transaction, parts.c.category_id, parts.c.amount)
+            .options(defer(Transaction.raw))
             .join(parts, parts.c.txn_id == Transaction.id)
             .join(Account, Account.id == Transaction.account_id)
             .where(counted(), *where)
@@ -584,8 +551,10 @@ def build_home(session: Session, cycle: Cycle, today: date) -> Home:
     for _ in range(HISTORY - 1):
         hist_cycles.append(prev_cycle(hist_cycles[-1], start_day))
     hist_cycles.reverse()
-    hist, has = _history(session, hist_cycles, start_day)
-    with_data = [h for h, ok in zip(hist, has, strict=True) if ok]
+    sums = cycle_summaries(session, hist_cycles)
+    past = [s for s in reversed(sums) if s.income or s.spending]  # as plan.history()
+    hist = [_variable_by_category(s) for s in sums]
+    with_data = [_variable_by_category(s) for s in past]
     var_cats = {cid: c for cid, c in cats.items() if c.group == "variable"}
     medians = {
         cid: Decimal(median(h.get(cid, ZERO) for h in with_data)).quantize(CENT)
@@ -620,9 +589,9 @@ def build_home(session: Session, cycle: Cycle, today: date) -> Home:
     var_txns = buckets["variable"]
     tracked_set = {r.category_id for r in tracked_rows}
     rest_txns = [t for t in var_txns if t.category_id not in tracked_set]
-    plan = cycle_plan(session, today) if current else None
-    plan_tracked = {c.category_id: c for c in plan.tracked} if plan else {}
     ec = expected_in_cycle(session, cycle, today)
+    plan = cycle_plan(session, today, past, ec) if current else None
+    plan_tracked = {c.category_id: c for c in plan.tracked} if plan else {}
 
     # Variable card (not in a tracked category)
     var_spent = _sum(var_txns)
@@ -635,7 +604,6 @@ def build_home(session: Session, cycle: Cycle, today: date) -> Home:
             w.expected, w.left = pw.allowance, pw.left
         cur = next((w for w in vweeks if w.is_current), vweeks[-1])
         after = vweeks[cur.index + 1] if cur.index + 1 < len(vweeks) else None
-        past = history(session, cycle)
         end = projected_month_end(plan, today, past).quantize(CENT)
         summary = Summary(
             cur.left,

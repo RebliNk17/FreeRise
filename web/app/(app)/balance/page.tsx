@@ -46,7 +46,7 @@ export default function BalancePage() {
               <Money value={data.fees.total} />
             </p>
           )}
-          <p className="px-1 text-xs text-muted">החיוב הקרוב בכל כרטיס הוא היתרה שחברת האשראי מדווחת; כשאין כזו, החיובים שנצברו בכרטיס במחזור הנוכחי.</p>
+          <p className="px-1 text-xs text-muted">החיוב הקרוב בכל כרטיס הוא היתרה שחברת האשראי מדווחת; ב־Max, העסקאות של מועד החיוב הבא. כשאין מידע כזה, החיובים שנצברו בכרטיס במחזור הנוכחי.</p>
         </>
       )}
     </div>

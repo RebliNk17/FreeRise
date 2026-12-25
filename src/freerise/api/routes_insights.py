@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from freerise.api.deps import DB, today
 from freerise.api.routes_cashflow import CycleOut
 from freerise.cashflow.cycles import cycle_for, get_start_day
-from freerise.cashflow.summary import cycle_summary
+from freerise.cashflow.summary import cycle_summaries
 from freerise.insights.engine import compute_insights, dismiss, run, snooze
 from freerise.insights.history import cycles_before, value_of
 from freerise.insights.progress import progress
@@ -125,7 +125,7 @@ def progress_history(
     category_id: int | None = None,
 ) -> ProgressHistoryOut:
     cycles = cycles_before(db, cycle_for(today(), get_start_day(db)), months)
-    sums = [cycle_summary(db, c) for c in cycles]
+    sums = cycle_summaries(db, cycles)
     names = {
         c.category_id: c.name
         for s in sums

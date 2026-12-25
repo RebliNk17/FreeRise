@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from freerise.cashflow.cycles import Cycle, get_start_day, prev_cycle
 from freerise.cashflow.plan import CENT
-from freerise.cashflow.summary import CycleSummary, cycle_summary
+from freerise.cashflow.summary import CycleSummary, cycle_summaries
 from freerise.models import CategoryBudget
 
 EXPECTED_BASIS = (
@@ -64,10 +64,9 @@ def points(
     exclude: frozenset = frozenset(),
 ) -> list[Point]:
     out = []
-    for c in cycles:
-        s = cycle_summary(session, c)
+    for s in cycle_summaries(session, cycles):
         v = value_of(s, group, category_id, exclude)
-        out.append(Point(c, v, bool(s.income or s.spending)))
+        out.append(Point(s.cycle, v, bool(s.income or s.spending)))
     return out
 
 

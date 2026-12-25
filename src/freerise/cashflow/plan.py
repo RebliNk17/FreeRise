@@ -16,10 +16,11 @@ from freerise.cashflow.summary import (
     UNCATEGORIZED,
     CycleSummary,
     bucket,
+    cycle_summaries,
     cycle_summary,
     recurring_expense_keys,
 )
-from freerise.forecast.next_cycle import ExpectedLine, expected_in_cycle
+from freerise.forecast.next_cycle import ExpectedCycle, ExpectedLine, expected_in_cycle
 from freerise.models import (
     Account,
     Category,
@@ -229,13 +230,11 @@ def _weeks(cycle: Cycle, today: date, by_week: dict, allowance: Decimal) -> list
 def history(session: Session, cycle: Cycle, n: int = HISTORY) -> list[CycleSummary]:
     """Last n complete cycles before `cycle` that have any data (empty pre-history skipped)."""
     start_day = get_start_day(session)
-    out, c = [], cycle
+    cycles, c = [], cycle
     for _ in range(n):
         c = prev_cycle(c, start_day)
-        s = cycle_summary(session, c)
-        if s.income or s.spending:
-            out.append(s)
-    return out
+        cycles.append(c)
+    return [s for s in cycle_summaries(session, cycles) if s.income or s.spending]
 
 
 def _elapsed(p: CyclePlan, today: date) -> int:
@@ -267,11 +266,18 @@ def _variable_cats(s: CycleSummary) -> dict[int | None, tuple[str, Decimal]]:
     return {c.category_id: (c.name, c.total) for c in _group(s, "variable").categories}
 
 
-def cycle_plan(session: Session, today: date) -> CyclePlan:
+def cycle_plan(
+    session: Session,
+    today: date,
+    hist: list[CycleSummary] | None = None,
+    expected: ExpectedCycle | None = None,
+) -> CyclePlan:
+    """hist (history()) and expected (expected_in_cycle()) of today's cycle, when the caller
+    already has them."""
     start_day = get_start_day(session)
     cycle = cycle_for(today, start_day)
     cur = cycle_summary(session, cycle)
-    ec = expected_in_cycle(session, cycle, today)
+    ec = expected or expected_in_cycle(session, cycle, today)
     pending_income = [x for x in ec.income_items if not x.charged]
     pending_fixed = [x for x in ec.fixed_items if not x.charged]
     expected_income = cur.income + sum((x.amount for x in pending_income), Decimal(0))
@@ -282,7 +288,7 @@ def cycle_plan(session: Session, today: date) -> CyclePlan:
     allowance = expected_income - expected_fixed - goal
     spent = _group(cur, "variable").total
 
-    hist = history(session, cycle)
+    hist = history(session, cycle) if hist is None else hist
 
     now = _variable_cats(cur)
     past = [_variable_cats(s) for s in hist]

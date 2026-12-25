@@ -44,7 +44,7 @@ log = logging.getLogger("freerise.insights")
 SNOOZE_DAYS = 7
 OVERDUE_DAYS = 3  # as home's "לא ירד עדיין"
 PRUNE_DAYS = 120  # insight states untouched this long are forgotten
-CAP = 8  # carousel: room for the look-back warnings and still a saving tip
+CAP = 10  # carousel: room for the look-back warnings and still a saving tip
 DISPLAY = {"כלכלה": "סופר"}  # same as web CATEGORY_DISPLAY
 Severity = Literal["info", "warning", "positive"]
 ORDER = {"warning": 0, "positive": 1, "info": 2}
@@ -85,11 +85,11 @@ class Ctx:
 
     @cached_property
     def plan(self) -> CyclePlan:
-        return cycle_plan(self.session, self.today)
+        return cycle_plan(self.session, self.today, self.hist)
 
     @cached_property
     def balances(self) -> Balances:
-        return balances(self.session, self.cycle)
+        return balances(self.session, self.cycle, self.today)
 
     @property
     def days(self) -> int:
@@ -558,6 +558,102 @@ def installments_stopping(ctx: Ctx) -> list[Insight]:
     ]
 
 
+PRICE_DAYS = 45  # a price change older than this is no longer news
+PRICE_BACK = 200  # how far back the old price is looked for
+
+
+def price_increase(ctx: Ctx) -> list[Insight]:
+    """A subscription or another fixed charge that went up: the same amount at least twice in a
+    row, then higher ones. Bills that change every time (electricity, water) never match."""
+    items = {
+        r.merchant_key: r
+        for r in ctx.session.scalars(
+            select(RecurringItem).where(
+                RecurringItem.direction == "expense",
+                RecurringItem.status != "dismissed",
+                RecurringItem.cadence == "monthly",
+            )
+        )
+    }
+    if not items:
+        return []
+    charges: dict[str, list[tuple[date, Decimal]]] = {}
+    for key, d, amount in ctx.session.execute(
+        select(Transaction.merchant_key, Transaction.date, -Transaction.amount)
+        .join(Account, Account.id == Transaction.account_id)
+        .where(
+            counted(),
+            Transaction.merchant_key.in_(items),
+            Transaction.amount < 0,
+            Transaction.status == "completed",
+            Transaction.date > ctx.today - timedelta(days=PRICE_BACK),
+        )
+        .order_by(Transaction.date, Transaction.id)
+    ):
+        charges.setdefault(key, []).append((d, amount))
+    out = []
+    for key, occ in charges.items():
+        if len({d for d, _ in occ}) < len(occ):
+            continue  # two plans on one day: can't tell which one changed
+        new = occ[-1][1]
+        since = len(occ) - 1
+        while since > 0 and occ[since - 1][1] == new:
+            since -= 1
+        before = [a for _, a in occ[max(0, since - 2) : since]]
+        if len(before) < 2 or before[0] != before[1]:
+            continue
+        old, day = before[0], occ[since][0]
+        if new - old < 3 or new < old * Decimal("1.03") or (ctx.today - day).days > PRICE_DAYS:
+            continue
+        label, more = items[key].label, new - old
+        out.append(
+            Insight(
+                f"price_increase:{items[key].id}:{new}",
+                "price_increase",
+                "warning",
+                f"{label} התייקר",
+                f"החיוב החודשי של {label} עלה מ־{ils(old)} ל־{ils(new)}, "
+                f"עוד {ils(more * 12)} בשנה. שווה לבדוק אם יש מסלול זול יותר או לבקש הנחה.",
+                amount=more * 12,
+            )
+        )
+    return out
+
+
+YEARLY_AHEAD = 30
+YEARLY_MIN = 100
+
+
+def yearly_charge_ahead(ctx: Ctx) -> list[Insight]:
+    """A once or twice a year charge (insurance, membership) coming up: easy to forget, and
+    this is the time to compare prices or cancel."""
+    out = []
+    for r in ctx.session.scalars(
+        select(RecurringItem).where(
+            RecurringItem.direction == "expense",
+            RecurringItem.status != "dismissed",
+            RecurringItem.cadence.in_(("semiannual", "annual")),
+            RecurringItem.expected_amount >= YEARLY_MIN,
+            RecurringItem.next_expected_date.between(
+                ctx.today, ctx.today + timedelta(days=YEARLY_AHEAD)
+            ),
+        )
+    ):
+        often = "פעם בשנה" if r.cadence == "annual" else "פעם בחצי שנה"
+        out.append(
+            Insight(
+                f"yearly_charge_ahead:{r.id}:{r.next_expected_date:%Y-%m}",
+                "yearly_charge_ahead",
+                "info",
+                f"בקרוב: {r.label}",
+                f"החיוב של {r.label} יורד {often}, וצפוי לרדת בסביבות {r.next_expected_date:%d.%m} "
+                f"בסך של כ־{ils(r.expected_amount)}. זה הזמן להשוות מחירים או לבטל.",
+                amount=r.expected_amount,
+            )
+        )
+    return out
+
+
 RULES = (
     negative_cycle,
     low_balance_before_income,
@@ -575,6 +671,8 @@ RULES = (
     eating_out_weekend,
     fixed_not_charged,
     installments_stopping,
+    price_increase,
+    yearly_charge_ahead,
 )
 
 

@@ -507,7 +507,7 @@ def test_login_failure_recorded_before_verification(client, user, monkeypatch):
         seen.append(len(routes_auth._failures["shai"]))
         return False
 
-    monkeypatch.setattr(routes_auth, "verify_password", slow_verify)
+    monkeypatch.setattr(routes_auth, "verify_login", slow_verify)
     for _ in range(5):
         assert (
             client.post(

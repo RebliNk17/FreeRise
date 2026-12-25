@@ -1,14 +1,14 @@
 import { createElement } from "react";
 import {
   Baby, Banknote, Bus, Car, CircleDot, Coins, CreditCard, Droplet, Dumbbell, Gift, GraduationCap, HeartPulse, House, Landmark, type LucideIcon,
-  Pill, Plane, Receipt, Shield, Shirt, ShoppingBag, ShoppingCart, Smartphone, Ticket, Utensils, Wifi, Zap,
+  PawPrint, Pill, Plane, Receipt, Scissors, Shield, Shirt, ShoppingBag, ShoppingCart, Smartphone, Ticket, Utensils, Wifi, Zap,
 } from "lucide-react";
 
 // ponytail: keyword match on the Hebrew name; unknown categories get a dot. Add entries as categories appear.
 const ICONS: [string, LucideIcon][] = [
   ["סופר", ShoppingCart], ["כלכלה", ShoppingCart], ["אוכל", Utensils], ["מסעד", Utensils], ["תחבורה", Bus], ["רכב", Car], ["דלק", Car],
   ["ביגוד", Shirt], ["פארמה", Pill], ["בריאות", HeartPulse], ["תיירות", Plane], ["טיס", Plane], ["מתנ", Gift], ["פנאי", Ticket],
-  ["ספורט", Dumbbell], ["חינוך", GraduationCap], ["ילד", Baby], ["משכנתא", House], ["דיור", House], ["ארנונה", Landmark], ["חשמל", Zap],
+  ["ספורט", Dumbbell], ["תרומ", Gift], ["טיפוח", Scissors], ["חיות", PawPrint], ["חינוך", GraduationCap], ["ילד", Baby], ["משכנתא", House], ["דיור", House], ["ארנונה", Landmark], ["חשמל", Zap],
   ["מים", Droplet], ["תקשורת", Smartphone], ["דיגיטל", Wifi], ["ביטוח", Shield], ["עמלות", Receipt], ["אשראי", CreditCard], ["הלוואה", Banknote],
   ["תשלומים", CreditCard], ["קניות", ShoppingBag], ["משכורת", Coins], ["הכנסות", Coins], ["קצבאות", Coins], ["חיסכון", Coins], ["השקעה", Coins],
 ];
