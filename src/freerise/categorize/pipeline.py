@@ -4,7 +4,7 @@ from decimal import Decimal
 from statistics import median
 
 from sqlalchemy import func, or_, select, update
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, defer, joinedload
 
 from freerise.accounts import account_holder, account_holders, account_labels
 from freerise.categorize.default_rules import provider_category
@@ -21,12 +21,42 @@ OTHER_INCOME = "הכנסות אחרות"
 OWN_TRANSFER_DAYS = 4  # an own-account transfer's outgoing twin lands within this many days
 
 
-def _exact(rules: list[MerchantRule], key: str) -> MerchantRule | None:
-    return next((r for r in rules if r.match == "exact" and r.pattern == key), None)
+class Rules:
+    """Merchant rules ready for matching many transactions: grouped once, and the answer kept
+    per merchant (a statement repeats the same few hundred)."""
+
+    def __init__(self, session: Session, rules: list[MerchantRule] | None = None):
+        if rules is None:
+            rules = list(session.scalars(select(MerchantRule)))
+        bill_ids = _card_bill_ids(session)
+        users = [r for r in rules if r.source == "user"]
+        others = [r for r in rules if r.source != "user"]
+        self._users = _exact(users), _contains(users)
+        self._others = _exact(others)
+        rest = [r for r in others if r.category_id not in bill_ids]
+        self._rest = _exact(rest), _contains(rest)
+        self._bills = _contains([r for r in others if r.category_id in bill_ids])
+        self._seen: dict[tuple[str, str, bool], MerchantRule | None] = {}
+
+    def match(self, key: str, desc: str, card: bool) -> MerchantRule | None:
+        at = (key, desc, card)
+        if at not in self._seen:
+            self._seen[at] = (
+                self._users[0].get(key)
+                or best_match(self._users[1], key, desc)
+                or (self._rest[0] if card else self._others).get(key)
+                or (None if card else best_match(self._bills, key, desc))
+                or best_match(self._rest[1], key, desc)
+            )
+        return self._seen[at]
 
 
-def _contains(rules: list[MerchantRule], key: str, desc: str) -> MerchantRule | None:
-    return best_match(((r.pattern, r) for r in rules if r.match == "contains"), key, desc)
+def _exact(rules: list[MerchantRule]) -> dict[str, MerchantRule]:
+    return {r.pattern: r for r in reversed(rules) if r.match == "exact"}
+
+
+def _contains(rules: list[MerchantRule]) -> list[tuple[str, MerchantRule]]:
+    return [(r.pattern, r) for r in rules if r.match == "contains"]
 
 
 def _own_names(session: Session) -> set[str]:
@@ -64,10 +94,9 @@ def categorize_transaction(
     session: Session,
     txn: Transaction,
     providers: list[str] | None = None,
-    rules: list[MerchantRule] | None = None,
+    rules: Rules | list[MerchantRule] | None = None,
     *,
     account_kind: str | None = None,
-    card_bill_ids: set[int] | None = None,
     cat_ids: dict[str, int] | None = None,
 ) -> tuple[int | None, str | None]:
     """_match, except that incoming money into a bank account that a non-user rule calls a
@@ -81,7 +110,6 @@ def categorize_transaction(
         providers,
         rules,
         account_kind=account_kind,
-        card_bill_ids=card_bill_ids,
         cat_ids=cat_ids,
     )
     if cid is None or src == "rule" or account_kind != "bank" or txn.amount <= 0:
@@ -98,34 +126,20 @@ def _match(
     session: Session,
     txn: Transaction,
     providers: list[str] | None = None,
-    rules: list[MerchantRule] | None = None,
+    rules: Rules | list[MerchantRule] | None = None,
     *,
     account_kind: str | None = None,
-    card_bill_ids: set[int] | None = None,
     cat_ids: dict[str, int] | None = None,
 ) -> tuple[int | None, str | None]:
     """Order: user rules (exact, contains), other exact rules, other contains rules (seed and
     default; earliest then longest match wins), then the card company's category. `providers` =
     extra hint texts. Non-user card-bill rules only apply to bank accounts (and win there): on a
     card statement a description like "דמי כרטיס ישראכרט" is a fee, not the card's bill."""
-    if rules is None:
-        rules = list(session.scalars(select(MerchantRule)))
+    if not isinstance(rules, Rules):
+        rules = Rules(session, rules)
     if account_kind is None:
         account_kind = session.scalar(select(Account.kind).where(Account.id == txn.account_id))
-    if card_bill_ids is None:
-        card_bill_ids = _card_bill_ids(session)
-    key, desc = txn.merchant_key or "", (txn.description or "").lower()
-    users = [r for r in rules if r.source == "user"]
-    others = [r for r in rules if r.source != "user"]
-    bills = [r for r in others if r.category_id in card_bill_ids]
-    rest = [r for r in others if r.category_id not in card_bill_ids]
-    r = (
-        _exact(users, key)
-        or _contains(users, key, desc)
-        or _exact(rest if account_kind == "card" else others, key)
-        or (None if account_kind == "card" else _contains(bills, key, desc))
-        or _contains(rest, key, desc)
-    )
+    r = rules.match(txn.merchant_key or "", (txn.description or "").lower(), account_kind == "card")
     if r:
         return r.category_id, _SOURCE[r.source]
     for hint in [txn.provider_category, *(providers or [])]:
@@ -145,18 +159,18 @@ def _card_bill_ids(session: Session) -> set[int]:
 
 
 def _recategorize(session: Session, cond) -> int:
-    rules = list(session.scalars(select(MerchantRule)))
-    bill_ids = _card_bill_ids(session)
+    rules = Rules(session)
     cat_ids = {c.name: c.id for c in session.scalars(select(Category))}
     n = 0
     rows = session.execute(
         select(Transaction, Account.kind)
+        .options(defer(Transaction.raw))
         .join(Account, Account.id == Transaction.account_id)
         .where(cond)
     ).all()
     for t, kind in rows:
         cid, src = categorize_transaction(
-            session, t, rules=rules, account_kind=kind, card_bill_ids=bill_ids, cat_ids=cat_ids
+            session, t, rules=rules, account_kind=kind, cat_ids=cat_ids
         )
         if cid is None and t.category_id is None:
             continue  # still unknown: keep any category_source as is

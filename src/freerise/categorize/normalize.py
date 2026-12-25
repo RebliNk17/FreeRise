@@ -25,6 +25,8 @@ def find_pattern(pattern: str, key: str, desc: str) -> int | None:
     word start; a trailing space in the pattern also demands a word end. A Hebrew pattern of 4+
     letters may also follow one attached prefix letter ("לקרן השתלמות"). None if absent."""
     pat = pattern.lower()
+    if pat.strip() not in key and pat.strip() not in desc:  # most of the ~1,000 rules, fast
+        return None
     loose = len(pat.strip()) >= 4 and "א" <= pat[0] <= "ת"
     for s in (key, desc):
         s = " " + s + " "

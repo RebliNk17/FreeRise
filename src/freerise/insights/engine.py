@@ -85,7 +85,7 @@ class Ctx:
 
     @cached_property
     def plan(self) -> CyclePlan:
-        return cycle_plan(self.session, self.today)
+        return cycle_plan(self.session, self.today, self.hist)
 
     @cached_property
     def balances(self) -> Balances:

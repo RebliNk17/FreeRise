@@ -8,7 +8,7 @@ from itertools import pairwise
 from statistics import median, quantiles
 
 from sqlalchemy import or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from freerise.cashflow.summary import NOT_COUNTED
 from freerise.categorize.normalize import _is_ref
@@ -111,6 +111,7 @@ def detect_recurring(session: Session, today: date) -> list[RecurringItem]:
     """Upsert detected items (flush only; caller commits). Returns non-dismissed detections."""
     rows = session.execute(
         select(Transaction)
+        .options(defer(Transaction.raw))
         .join(Account, Account.id == Transaction.account_id)
         .outerjoin(Category, Category.id == Transaction.category_id)
         .where(

@@ -7,6 +7,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from freerise.api.deps import DB, today
+from freerise.cashflow.cycles import cycle_for, get_start_day
 from freerise.cashflow.plan import cycle_plan, history
 from freerise.cashflow.summary import GROUPS, UNCATEGORIZED
 from freerise.cashflow.whatif import what_if
@@ -69,8 +70,8 @@ class TypicalMonth(BaseModel):
 
 @router.get("/whatif/typical")
 def typical_month(db: DB) -> TypicalMonth:
-    p = cycle_plan(db, today())
-    hist = history(db, p.cycle)
+    hist = history(db, cycle_for(today(), get_start_day(db)))
+    p = cycle_plan(db, today(), hist)
     n = len(hist) or 1
     lines: dict[str, dict[str, Decimal]] = {g: defaultdict(Decimal) for g in GROUPS}
     for s in hist:

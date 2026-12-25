@@ -10,7 +10,7 @@ from statistics import median
 from typing import Literal
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from freerise.accounts import account_labels
 from freerise.cashflow.cycles import Cycle, cycle_for, day_in_cycle, get_start_day, next_cycle
@@ -90,6 +90,7 @@ def _txns(session: Session, *where) -> list[Transaction]:
     return list(
         session.scalars(
             select(Transaction)
+            .options(defer(Transaction.raw))  # big, and not needed here
             .join(Account, Account.id == Transaction.account_id)
             .where(counted(), *where)
             .order_by(Transaction.date, Transaction.id)
@@ -119,7 +120,7 @@ def _series(session: Session) -> list[list[Transaction]]:
     return out
 
 
-def _bucket(session: Session, it: RecurringItem) -> str:
+def _bucket(session: Session, it: RecurringItem, groups: dict[int, str]) -> str:
     """income | savings | fixed — savings-group deposits are their own line, not fixed."""
     if it.direction == "income":
         return "income"
@@ -129,8 +130,7 @@ def _bucket(session: Session, it: RecurringItem) -> str:
         .order_by(Transaction.date.desc(), Transaction.id.desc())
         .limit(1)
     )
-    group = cid and session.scalar(select(Category.group).where(Category.id == cid))
-    return "savings" if group == "savings" else "fixed"
+    return "savings" if groups.get(cid) == "savings" else "fixed"
 
 
 def _recurring_lines(session: Session, cycle: Cycle, today: date) -> list[tuple[str, ExpectedLine]]:
@@ -149,6 +149,7 @@ def _recurring_lines(session: Session, cycle: Cycle, today: date) -> list[tuple[
         )
     )
     labels = account_labels(session)
+    groups = dict(session.execute(select(Category.id, Category.group)).all())
     charged: dict[tuple[str, str], list] = {}
     for t in _txns(
         session, Transaction.effective_date >= cycle.start, Transaction.effective_date <= cycle.end
@@ -240,7 +241,7 @@ def _recurring_lines(session: Session, cycle: Cycle, today: date) -> list[tuple[
         line.recurring_id, line.category_id = it.id, it.category_id
         line.expected_amount = override if override is not None else amount
         line.overridden = override is not None
-        out.append((_bucket(session, it), line))
+        out.append((_bucket(session, it, groups), line))
     return out
 
 
