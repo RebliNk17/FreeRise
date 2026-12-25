@@ -632,8 +632,8 @@ def test_any_complete_login_method_connects(authed, monkeypatch):
     assert _post(authed, "max", {"id": "1", "card8Digits": "12345678"}).status_code == 422
 
 
-def test_max_shows_only_username_and_password(authed, sf):
-    """The app API logs in with these two: a stored ID (the browser engine's) or device token
+def test_max_offers_the_optional_id_but_not_the_device_token(authed, sf):
+    """Max's site may ask for the ID after failed logins; a device token (the old app login's)
     isn't a form field."""
     cid = _post(authed, "max", {"username": "u", "password": "p"}).json()["id"]
     with sf() as s:
@@ -642,12 +642,13 @@ def test_max_shows_only_username_and_password(authed, sf):
         c.verified, c.secret_enc = True, encrypt_json(stored)
         s.commit()
     max_ = {p["key"]: p for p in authed.get("/api/providers").json()}["max"]
-    assert max_["optional_fields"] == []
+    assert max_["optional_fields"] == ["id"]
     assert authed.get("/api/credentials").json()[0]["fields"] == {
         "username": "••••",
         "password": "••••",
+        "id": "••••",
     }
-    assert authed.patch(f"/api/credentials/{cid}", json={"fields": {"id": "2"}}).status_code == 422
+    assert authed.patch(f"/api/credentials/{cid}", json={"fields": {"id": "2"}}).status_code == 200
 
 
 def test_switching_login_method_drops_the_other_ones_fields(authed, sf):

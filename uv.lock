@@ -281,7 +281,7 @@ wheels = [
 
 [[package]]
 name = "freerise"
-version = "1.4.1"
+version = "1.4.2"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },
@@ -316,7 +316,7 @@ requires-dist = [
     { name = "cryptography", specifier = ">=50.0.2" },
     { name = "fastapi", specifier = ">=0.161.1" },
     { name = "httpx", specifier = ">=0.28.1" },
-    { name = "israeli-finance-scrapers", specifier = ">=0.9.4" },
+    { name = "israeli-finance-scrapers", specifier = ">=0.9.8" },
     { name = "playwright", specifier = ">=1.64.1" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.6" },
     { name = "pydantic-settings", specifier = ">=2.16.1" },
@@ -498,15 +498,15 @@ wheels = [
 
 [[package]]
 name = "israeli-finance-scrapers"
-version = "0.9.4"
+version = "0.9.8"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cryptography" },
     { name = "httpx" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/23/af/a7af65d7572575ea583971679cdeb7c858eece08f7611f23b444adab337e/israeli_finance_scrapers-0.9.4.tar.gz", hash = "sha256:05abc5f695436a5c5a8e7aeef291a2f95608e58bba35b994aa7b13a75f72b359", size = 93343, upload-time = "2026-11-02T17:04:08.184Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ee/16/12c452744d5a664f30dd96ab63f0d0306fd7b55394a1ef7c6381bc449a53/israeli_finance_scrapers-0.9.8.tar.gz", hash = "sha256:d56edb84f02f08bc8f428462ef4dcc4269ab4c2da4da48438cf409482da06033", size = 97396, upload-time = "2026-12-24T15:04:52.869Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/47/4b/9eefa2679f7368d06ebaaf4023d235e5ea376aad4ff2a574e715352bedf8/israeli_finance_scrapers-0.9.4-py3-none-any.whl", hash = "sha256:976117189fd81371ee2f900ddedf42dc74bdeb758779c17982cc81d64a905841", size = 70891, upload-time = "2026-11-02T17:04:06.836Z" },
+    { url = "https://files.pythonhosted.org/packages/2b/52/02cdf868ab20b8a177d60fe8d668fb5a5b93c58ebd292887c62e59d08e0c/israeli_finance_scrapers-0.9.8-py3-none-any.whl", hash = "sha256:a450e9462ac2838bd55b741ba99f8979a35fab987b4b1d3225acd95e49a08d91", size = 72992, upload-time = "2026-12-24T15:04:51.837Z" },
 ]
 
 [[package]]
@@ -601,14 +601,14 @@ wheels = [
 
 [[package]]
 name = "opentelemetry-api"
-version = "1.45.1"
+version = "1.46.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/2e/02/6e0ae9cc61bd3169d401077b507b3ebc344745171e1051ab430be012dcd9/opentelemetry_api-1.45.1.tar.gz", hash = "sha256:aa38ed19bcc084ba42782a73255b3582283eced7ad6dddbd6695189e69adfb75", size = 72804, upload-time = "2026-10-06T17:32:58.133Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ce/34/4c10355ecd42186c1b6585ec1bb8515e7ea2b62aa271664feb60f723e9e1/opentelemetry_api-1.46.2.tar.gz", hash = "sha256:8d740299afccbd592fce4e3b37cb48f5f4719ed1ace5415b6e5db9654725ad16", size = 86882, upload-time = "2026-12-17T10:11:16.518Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1e/41/f7dcf80b81ee8e71c1a2b59f14208bc723edbd89ed027a73b175abf6348e/opentelemetry_api-1.45.1-py3-none-any.whl", hash = "sha256:b31553efa588ae44bc306f863c785c5333a9ecc091248c6ee68b4b6c87fdedfb", size = 60256, upload-time = "2026-10-06T17:32:33.506Z" },
+    { url = "https://files.pythonhosted.org/packages/df/7a/5fb1f2575720f2eede57a24fa0b30a44b12e38d3ca1ca1268a4df2b6475b/opentelemetry_api-1.46.2-py3-none-any.whl", hash = "sha256:fabde235081afc2c5a5203d5df75e15297720295c423a6258ac729b60d6ac15e", size = 66146, upload-time = "2026-12-17T10:10:55.957Z" },
 ]
 
 [[package]]
