@@ -20,6 +20,7 @@ from collections.abc import Iterable
 
 from sqlalchemy import text
 
+from freerise.categorize.default_categories import DEFAULT_CATEGORIES
 from freerise.categorize.normalize import best_match, normalize_merchant
 
 DEFAULT_RULES: dict[str, tuple[str, ...]] = {
@@ -1204,8 +1205,15 @@ def coverage(descriptions: Iterable[str]) -> tuple[Counter, list[str]]:
 def apply_defaults(conn) -> tuple[int, int, int]:
     """Sync source='default' contains-rules with DEFAULT_RULES (a Connection or Session).
     Inserts missing ones, re-points changed ones, drops retired ones; never touches other
-    sources (a user/seed rule with the same pattern wins). Returns (added, updated, removed)."""
-    cats = dict(conn.execute(text("SELECT name, id FROM categories")).all())
+    sources (a user/seed rule with the same pattern wins). A category that was renamed keeps the
+    rules it has, and one of the user's own with a built-in name but another group gets none.
+    Returns (added, updated, removed)."""
+    group = dict(DEFAULT_CATEGORIES)
+    cats = {
+        name: id
+        for name, g, id in conn.execute(text('SELECT name, "group", id FROM categories'))
+        if group.get(name, g) == g
+    }
     want = {p: cats[c] for p, c in PAIRS if c in cats}
     have = dict(
         conn.execute(
@@ -1221,7 +1229,8 @@ def apply_defaults(conn) -> tuple[int, int, int]:
     )
     add = [{"p": p, "c": c} for p, c in want.items() if p not in have]
     upd = [{"p": p, "c": c} for p, c in want.items() if p in mine and have[p] != c]
-    drop = [p for p in mine if p not in want]
+    shipped = {p for p, _ in PAIRS}
+    drop = [p for p in mine if p not in shipped]
     if add:
         conn.execute(
             text(

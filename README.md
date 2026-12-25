@@ -104,8 +104,34 @@ Good to know:
   <http://localhost:3001>.
 - **Versions**: `latest` is the newest release. For the newest build of `master`, add
   `FREERISE_VERSION=edge` to `.env`; to pin a release, use e.g. `FREERISE_VERSION=1.0.0`.
+- **Updates** never change how your past transactions are categorized. They can change the
+  database itself, and an older version can't open a newer database: to be able to go back, take a
+  backup first.
 - **Apple Silicon Macs** run the images through emulation (the worker needs Google Chrome, which
   ships for Intel/AMD only). It works, just a little slower.
+
+### Back up and restore
+
+Save the whole database to one file (keep it private: it holds all your transactions):
+
+```bash
+docker compose -f docker-compose.prebuilt.yml exec -T postgres \
+  sh -c 'pg_dump -U "$POSTGRES_USER" -Fc freerise' > freerise-backup.dump
+```
+
+Restore it, for example to go back to an older version (set `FREERISE_VERSION` in `.env` to that
+version first). This **replaces everything** now in FreeRise with the backup:
+
+```bash
+docker compose -f docker-compose.prebuilt.yml stop web worker api
+docker compose -f docker-compose.prebuilt.yml exec -T postgres sh -c \
+  'dropdb -U "$POSTGRES_USER" --force freerise && createdb -U "$POSTGRES_USER" freerise'
+docker compose -f docker-compose.prebuilt.yml exec -T postgres \
+  sh -c 'pg_restore -U "$POSTGRES_USER" -d freerise' < freerise-backup.dump
+docker compose -f docker-compose.prebuilt.yml up -d
+```
+
+The backup has your bank logins encrypted with `CREDENTIALS_KEY`, so keep a copy of `.env` too.
 
 ### Try it with demo data first
 
@@ -179,7 +205,7 @@ are in [docs/scrapers.md](docs/scrapers.md).
   `docker-compose.yml` the database and API listen on this machine only.
 - To use it from your phone outside home, put it behind HTTPS (a reverse proxy such as Caddy, or
   a tunnel such as Tailscale or Cloudflare Tunnel) and set `FREERISE_ENV=production`.
-- Back up the database volume and `.env` regularly.
+- [Back up](#back-up-and-restore) the database and `.env` regularly.
 - Prefer a managed host? See [deploying to Railway](docs/deploy.md).
 
 ## Categorization

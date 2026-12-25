@@ -172,8 +172,8 @@ def _recategorize(session: Session, cond) -> int:
         cid, src = categorize_transaction(
             session, t, rules=rules, account_kind=kind, cat_ids=cat_ids
         )
-        if cid is None and t.category_id is None:
-            continue  # still unknown: keep any category_source as is
+        if cid is None:
+            continue  # still unknown, or not known anymore: keep what it has
         if (cid, src) != (t.category_id, t.category_source):
             t.category_id, t.category_source = cid, src
             n += 1
