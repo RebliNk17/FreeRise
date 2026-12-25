@@ -1,6 +1,7 @@
 """Insights: small independent checks over the cycle plan and history, shown as cards on home."""
 
 import logging
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -16,11 +17,12 @@ from freerise.cashflow.cycles import Cycle, cycle_for, get_start_day
 from freerise.cashflow.fees import fees_in_cycle
 from freerise.cashflow.parts import txn_parts
 from freerise.cashflow.plan import (
-    MIN_PACE_DAYS,
+    CATEGORY_SHARE,
     CyclePlan,
     cycle_plan,
     history,
     projected_month_end,
+    projected_spending,
 )
 from freerise.cashflow.summary import UNCATEGORIZED, CycleSummary
 from freerise.forecast.next_cycle import installments_ending
@@ -119,7 +121,7 @@ def negative_cycle(ctx: Ctx) -> list[Insight]:
             "negative_cycle",
             "warning",
             "החודש עלול להיגמר במינוס",
-            f"אם ההוצאות ימשיכו בקצב הנוכחי, בסוף החודש יחסרו בערך {ils(-end)}. "
+            f"לפי קצב ההוצאות, בסוף החודש יחסרו בערך {ils(-end)}. "
             "האטה קטנה בהוצאות המשתנות יכולה לסגור את הפער.",
             "לחודש הבא",
             "/home#next",
@@ -214,7 +216,7 @@ def goal_status(ctx: Ctx) -> list[Insight]:
                 "goal_on_track",
                 "positive",
                 "בדרך ליעד",
-                f"בקצב הנוכחי החודש ייסגר עם כ-{ils(end)}, מעל היעד של {ils(goal)}.",
+                f"לפי קצב ההוצאות החודש ייסגר עם כ-{ils(end)}, מעל היעד של {ils(goal)}.",
                 amount=end - goal,
             )
         ]
@@ -226,7 +228,7 @@ def goal_status(ctx: Ctx) -> list[Insight]:
             "goal_at_risk",
             "warning",
             "היעד החודשי בסכנה",
-            f"בקצב הנוכחי יחסרו כ-{ils(goal - end)} כדי להגיע ליעד של {ils(goal)}.",
+            f"לפי קצב ההוצאות יחסרו כ-{ils(goal - end)} כדי להגיע ליעד של {ils(goal)}.",
             "לתקציב השבועי",
             "/home",
             goal - end,
@@ -234,47 +236,54 @@ def goal_status(ctx: Ctx) -> list[Insight]:
     ]
 
 
+TREND_DAYS = 7  # a week in, before calling a category higher or lower than usual
+
+
 def category_trend(ctx: Ctx) -> list[Insight]:
-    if ctx.elapsed < MIN_PACE_DAYS:
+    if ctx.elapsed < TREND_DAYS:
         return []
-    frac = Decimal(ctx.elapsed) / ctx.days
+    amounts: dict[int | None, list[Decimal]] = defaultdict(list)
+    for cid, x in ctx.plan.purchases:
+        amounts[cid].append(x)
     ups, downs = [], []
     for c in ctx.plan.categories:
         if c.expected <= 0:
             continue
-        pace = c.spent / frac
+        end = projected_spending(
+            amounts[c.category_id], c.expected, ctx.elapsed, ctx.days, CATEGORY_SHARE
+        )
         name = DISPLAY.get(c.name, c.name or UNCATEGORIZED)
-        if pace >= c.expected * Decimal("1.3") and pace - c.expected >= 200:
-            ups.append((pace - c.expected, c, pace, name))
+        if end >= c.expected * Decimal("1.3") and end - c.expected >= 200:
+            ups.append((end - c.expected, c, end, name))
         # ponytail: lumpy categories look "down" early in the cycle; wait for half of it
         elif (
-            frac >= Decimal("0.5")
-            and pace <= c.expected * Decimal("0.8")
-            and c.expected - pace >= 200
+            ctx.elapsed * 2 >= ctx.days
+            and end <= c.expected * Decimal("0.8")
+            and c.expected - end >= 200
         ):
-            downs.append((c.expected - pace, c, pace, name))
+            downs.append((c.expected - end, c, end, name))
     out = []
-    for diff, c, pace, name in sorted(ups, key=lambda x: x[0], reverse=True)[:2]:
+    for diff, c, end, name in sorted(ups, key=lambda x: x[0], reverse=True)[:2]:
         out.append(
             Insight(
                 f"category_up:{ctx.cycle.start}:{c.category_id}",
                 "category_up",
                 "warning",
                 f"{name}: יותר מהרגיל",
-                f"בקצב הזה {name} יגיע החודש לכ-{ils(pace)}, לעומת {ils(c.expected)} בחודש רגיל.",
+                f"בקצב הזה {name} יגיע החודש לכ-{ils(end)}, לעומת {ils(c.expected)} בחודש רגיל.",
                 "לתזרים",
                 ctx.cashflow_link,
                 diff,
             )
         )
-    for diff, c, _pace, name in sorted(downs, key=lambda x: x[0], reverse=True)[:2]:
+    for diff, c, end, name in sorted(downs, key=lambda x: x[0], reverse=True)[:2]:
         out.append(
             Insight(
                 f"category_down:{ctx.cycle.start}:{c.category_id}",
                 "category_down",
                 "positive",
                 f"{name}: פחות מהרגיל",
-                f"על {name} יצא החודש בערך {1 - (c.spent / frac) / c.expected:.0%} "
+                f"בקצב הזה ייצאו החודש על {name} בערך {1 - end / c.expected:.0%} "
                 "פחות מבחודש רגיל. כל הכבוד!",
                 amount=diff,
             )

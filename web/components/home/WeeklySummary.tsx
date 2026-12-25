@@ -46,8 +46,7 @@ function ForecastCard({ s }: { s: NonNullable<HomeData["summary"]> }) {
   const month = monthName(cycle.label_month);
   const left = Math.max(0, variable.allowance - variable.spent);
   const tone = forecastTone(s.month_end, s.goal);
-  // Early in the cycle there is no pace of its own yet: the forecast uses past cycles'.
-  const pace = s.month_end_pace === "history" ? "בקצב ההוצאות של החודשים הקודמים" : "בקצב ההוצאות הנוכחי";
+  const pace = s.month_end_pace === "mixed" ? "לפי קצב ההוצאות החודש ובחודשים הקודמים" : "בקצב ההוצאות הנוכחי";
   return (
     <section className="card overflow-hidden">
       <div className="flex flex-col gap-3 p-5">
@@ -91,7 +90,7 @@ function ForecastMath({ s }: { s: NonNullable<HomeData["summary"]> }) {
     ["הוצאות קבועות ועמלות", -s.month_end_fixed],
     [
       <>
-        הוצאות משתנות {s.month_end_pace === "history" ? "בקצב של החודשים הקודמים" : "בקצב של החודש"}
+        הוצאות משתנות {s.month_end_pace === "mixed" ? "לפי הקצב החודש ובחודשים הקודמים" : "בקצב של החודש"}
         <span className="block text-xs text-muted">
           בתוכנית: <Money value={s.variable_allowance} />
         </span>
@@ -117,6 +116,7 @@ function ForecastMath({ s }: { s: NonNullable<HomeData["summary"]> }) {
           </dd>
         </div>
       </dl>
+      {s.month_end_pace === "mixed" && <p className="px-2 pb-3 text-xs text-muted">קנייה גדולה נספרת פעם אחת, ולא כאילו היא תחזור על עצמה עד סוף החודש.</p>}
     </Expander>
   );
 }

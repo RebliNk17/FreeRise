@@ -207,6 +207,15 @@ def test_category_trend_up_and_down(session):
     assert got["category_down"].key.startswith("category_down:2026-10-10:")
 
 
+def test_category_trend_one_big_purchase(session):
+    """Reported at what it cost plus a usual pace, not as if it will happen again and again."""
+    a = _acct(session)
+    _history(session, a)
+    _tx(session, a, date(2026, 10, 12), -1500, "כלכלה")
+    got = _kinds(session, date(2026, 10, 17))["category_up"]  # day 8 of 31
+    assert 1500 < 1000 + got.amount < 2400  # at its own pace it would be 5,800
+
+
 def test_category_trend_quiet_at_normal_pace(session):
     a = _acct(session)
     _history(session, a)

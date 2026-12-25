@@ -34,7 +34,10 @@ from freerise.view import counted
 
 CENT = Decimal("0.01")
 HISTORY = 6
-MIN_PACE_DAYS = 7  # before this, current-cycle pace is too noisy to extrapolate
+# One purchase counts in a pace up to this share of a usual month: a fridge bought on the 3rd is
+# spent, but isn't bought again every three days. A category has fewer, larger purchases.
+MONTH_SHARE = Decimal("0.1")
+CATEGORY_SHARE = Decimal("0.2")
 BASIS = (
     "תקציב משתנה = הכנסה צפויה (בפועל + הכנסות קבועות שטרם התקבלו) − הוצאות קבועות צפויות "
     "(בפועל + חיובים קבועים ותשלומים שטרם חויבו) − יעד סוף חודש (יעד אישי + יעדי חיסכון); "
@@ -77,6 +80,8 @@ class CyclePlan:
     categories: list[CategoryPlan]
     still_expected: list[ExpectedLine]  # fixed charges not yet seen this cycle
     savings_expected: list[ExpectedLine]  # recurring savings deposits; outside the allowance
+    # What variable_spent is made of: (category_id, amount); spending positive, refunds negative.
+    purchases: list[tuple[int | None, Decimal]]
     still_expected_income: list[ExpectedLine] = field(default_factory=list)
     basis: str = BASIS
     goal_personal: Decimal = Decimal(0)  # goal = goal_personal + goal_plans
@@ -126,9 +131,10 @@ def tracked_ids(session: Session) -> set[int]:
     )
 
 
-def _variable_by_week(session: Session, cycle: Cycle, exclude: set[int]) -> dict[date, Decimal]:
-    """Variable spending outside `exclude` categories (positive, net of refunds) keyed by week
-    start (Sunday). What counts as variable is summary.bucket's rule, the same as home's."""
+def _variable_txns(session: Session, cycle: Cycle) -> list[tuple[date, int | None, Decimal]]:
+    """The cycle's variable spending, one (date, category, amount) per transaction or part of a
+    split one: spending positive, refunds negative. What counts as variable is summary.bucket's
+    rule, the same as home's."""
     p = txn_parts()
     rec = recurring_expense_keys(session)
     rows = session.execute(
@@ -149,11 +155,11 @@ def _variable_by_week(session: Session, cycle: Cycle, exclude: set[int]) -> dict
             Transaction.effective_date <= cycle.end,
         )
     )
-    out: dict[date, Decimal] = defaultdict(Decimal)
-    for d, amt, cid, group, inst, key in rows:  # attributed to this cycle: first/last week
-        if cid not in exclude and bucket(group, amt, inst, key in rec) == "variable":
-            out[_sunday(clamp(d, cycle))] -= amt
-    return out
+    return [
+        (d, cid, -amt)
+        for d, amt, cid, group, inst, key in rows
+        if bucket(group, amt, inst, key in rec) == "variable"
+    ]
 
 
 def clamp(d: date, cycle: Cycle) -> date:
@@ -237,29 +243,37 @@ def history(session: Session, cycle: Cycle, n: int = HISTORY) -> list[CycleSumma
     return [s for s in cycle_summaries(session, cycles) if s.income or s.spending]
 
 
-def _elapsed(p: CyclePlan, today: date) -> int:
-    days = (p.cycle.end - p.cycle.start).days + 1
-    return min(days, max(1, (today - p.cycle.start).days + 1))
+def usual_variable(hist: list[CycleSummary]) -> Decimal:
+    """Variable spending in a usual month: the median past cycle (0 without history)."""
+    return Decimal(median(_group(s, "variable").total for s in hist)) if hist else Decimal(0)
 
 
-def uses_history_pace(p: CyclePlan, today: date, hist: list[CycleSummary]) -> bool:
-    """The forecast's pace is past cycles' (first MIN_PACE_DAYS days, with history), not this one's."""
-    return bool(hist) and _elapsed(p, today) < MIN_PACE_DAYS
+def projected_spending(
+    amounts: list[Decimal], usual: Decimal, elapsed: int, days: int, share: Decimal
+) -> Decimal:
+    """What a cycle's spending will add up to: `amounts` so far, then a daily pace to its end.
+
+    The pace mixes this cycle's own with a usual month's (`usual`), this cycle's counting more
+    with every day behind it. In its own pace a purchase counts up to `share` of a usual month
+    (a large refund too). With no usual month to go by, it's just this cycle's pace."""
+    spent = sum(amounts, Decimal(0))
+    if usual > 0:
+        cap = usual * share
+        own = sum((max(-cap, min(x, cap)) for x in amounts), Decimal(0)) / elapsed
+        pace = (own * elapsed + usual / days * (days - elapsed)) / days
+    else:
+        pace = spent / elapsed
+    return spent + max(pace, Decimal(0)) * (days - elapsed)
 
 
 def projected_month_end(p: CyclePlan, today: date, hist: list[CycleSummary]) -> Decimal:
-    """expected income − expected fixed − variable spent − variable still to come.
-
-    Still to come is at this cycle's pace; in its first MIN_PACE_DAYS days, at the median
-    past cycle's daily variable spending (when there is history)."""
+    """expected income − expected fixed − projected variable spending."""
     days = (p.cycle.end - p.cycle.start).days + 1
-    elapsed = _elapsed(p, today)
-    if not uses_history_pace(p, today, hist):
-        per_day = p.variable_spent / elapsed
-    else:
-        per_day = median(_group(s, "variable").total for s in hist) / days
-    rest = days - elapsed
-    return p.expected_income - p.expected_fixed - p.variable_spent - per_day * rest
+    elapsed = min(days, max(1, (today - p.cycle.start).days + 1))
+    variable = projected_spending(
+        [x for _, x in p.purchases], usual_variable(hist), elapsed, days, MONTH_SHARE
+    )
+    return p.expected_income - p.expected_fixed - variable
 
 
 def _variable_cats(s: CycleSummary) -> dict[int | None, tuple[str, Decimal]]:
@@ -318,6 +332,11 @@ def cycle_plan(
     reserved = sum((max(c.expected, c.spent) for c in tracked), Decimal(0))
     rest_allowance = allowance - reserved
     rest_spent = spent - sum((c.spent for c in tracked), Decimal(0))
+    txns = _variable_txns(session, cycle)
+    by_week: dict[date, Decimal] = defaultdict(Decimal)  # of the untracked ones, by its Sunday
+    for d, cid, x in txns:
+        if cid not in ids:
+            by_week[_sunday(clamp(d, cycle))] += x  # attributed to this cycle: first/last week
 
     return CyclePlan(
         cycle,
@@ -328,10 +347,11 @@ def cycle_plan(
         spent,
         allowance - spent,
         _group(cur, "savings").total,
-        _weeks(cycle, today, _variable_by_week(session, cycle, ids), rest_allowance),
+        _weeks(cycle, today, by_week, rest_allowance),
         cats,
         pending_fixed,
         ec.savings_items,
+        [(cid, x) for _, cid, x in txns],
         pending_income,
         goal_personal=personal,
         goal_plans=plans,

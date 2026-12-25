@@ -90,11 +90,12 @@ export type HomeData = {
     goal_plans: number;
     variable_allowance: number;
     month_end: number;
-    // month_end = income − fixed (fees too) − variable at the pace: past cycles' early in the cycle, else this one's
+    // month_end = income − fixed (fees too) − variable at the pace: this cycle's mixed with past ones', or
+    // this cycle's alone when there is no past to go by
     month_end_income: number;
     month_end_fixed: number;
     month_end_variable: number;
-    month_end_pace: "history" | "cycle";
+    month_end_pace: "mixed" | "cycle";
   } | null;
   variable: { spent: number; allowance: number; weeks: Week[] };
   tracked: TrackedCategory[];

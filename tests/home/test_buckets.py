@@ -105,7 +105,7 @@ def test_every_txn_counted_once_and_totals_balance(session):
     end = h["income"]["expected"] - h["fixed"]["expected"] - var - var / 14 * 17
     assert h["summary"]["month_end"] == pytest.approx(end, abs=0.01)
     assert h["summary"]["month_end_variable"] == pytest.approx(var + var / 14 * 17, abs=0.01)
-    assert h["summary"]["month_end_pace"] == "cycle"  # 14 days in: this cycle's own pace
+    assert h["summary"]["month_end_pace"] == "cycle"  # no past variable spending to go by
     assert h["variable"]["spent"] == 190
     # 20120 income − 5000 − 3000 − 2900 reserved; this week: the uncategorized ₪40 only
     assert h["variable"]["allowance"] == 9220
