@@ -178,6 +178,10 @@ def test_household_invite(authed, user):
     assert noa.post("/api/auth/totp/check", json={"code": code}).status_code == 204
     assert [m["username"] for m in noa.get("/api/auth/users").json()] == ["shai", "noa"]
     assert noa.get(f"/api/auth/invites/{token}").status_code == 404
+    # without a live invite the answer is the same whether or not the username exists
+    for name in ("shai", "nobody"):
+        r = TestClient(app).post("/api/auth/join", json={**join, "username": name, "token": "x"})
+        assert r.status_code == 404
     again = TestClient(app).post("/api/auth/join", json={**join, "username": "eve"})
     assert again.status_code == 404
     assert authed.get("/api/auth/invites/not-a-token").status_code == 404
