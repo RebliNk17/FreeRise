@@ -1,6 +1,12 @@
 # Scraper engines
 
-Two engines run bank/card scrapes; `freerise.sync.demo_provider.make_scraper` picks one per provider.
+- **Python package** [`israeli-finance-scrapers`](https://github.com/RebliNk17/israeli-finance-scrapers)
+  (adapter: `src/freerise/sync/ips.py`), plain HTTP with no browser. Used first, for OneZero, Pepper,
+  Cal, Max, Isracard, Amex, HaPhoenix and Migdal. `FREERISE_IFS_PROVIDERS` picks its providers with the
+  same syntax as `FREERISE_IBS_PROVIDERS` below (`all,-max` puts Max back on the npm package). Max
+  logs in to the website's API, so syncing doesn't sign the phone app out.
+
+Two more engines cover the other providers; `freerise.sync.demo_provider.make_scraper` picks one per provider.
 
 - **npm package** [`israeli-bank-scrapers`](https://github.com/eshaham/israeli-bank-scrapers),
   pinned in `bridge/package.json`, driven by `bridge/run.mjs` over a JSON-lines stdio protocol
@@ -33,7 +39,8 @@ successful run (manual sync or verify) resumes scheduling. Recognised wrong-pass
 errors still disable the connection outright, as before.
 
 Env: `FREERISE_CHROME_PATH` (default: macOS Chrome, `/opt/google/chrome/chrome` on Linux),
-`FREERISE_SCRAPER_PROXY` (Chrome `--proxy-server` + Node's env proxy for API calls),
+`FREERISE_SCRAPER_PROXY` (Chrome `--proxy-server`, Node's env proxy for API calls, and the Python
+package's HTTP client),
 `FREERISE_IBS_TIMEOUT_S` (whole run, default 1500).
 
 ## Local setup

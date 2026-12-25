@@ -316,7 +316,7 @@ requires-dist = [
     { name = "cryptography", specifier = ">=50.0.2" },
     { name = "fastapi", specifier = ">=0.161.1" },
     { name = "httpx", specifier = ">=0.28.1" },
-    { name = "israeli-finance-scrapers", specifier = ">=0.9.4" },
+    { name = "israeli-finance-scrapers", specifier = ">=0.9.8" },
     { name = "playwright", specifier = ">=1.64.1" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.6" },
     { name = "pydantic-settings", specifier = ">=2.16.1" },
@@ -498,15 +498,15 @@ wheels = [
 
 [[package]]
 name = "israeli-finance-scrapers"
-version = "0.9.4"
+version = "0.9.8"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cryptography" },
     { name = "httpx" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/23/af/a7af65d7572575ea583971679cdeb7c858eece08f7611f23b444adab337e/israeli_finance_scrapers-0.9.4.tar.gz", hash = "sha256:05abc5f695436a5c5a8e7aeef291a2f95608e58bba35b994aa7b13a75f72b359", size = 93343, upload-time = "2026-11-02T17:04:08.184Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ee/16/12c452744d5a664f30dd96ab63f0d0306fd7b55394a1ef7c6381bc449a53/israeli_finance_scrapers-0.9.8.tar.gz", hash = "sha256:d56edb84f02f08bc8f428462ef4dcc4269ab4c2da4da48438cf409482da06033", size = 97396, upload-time = "2026-12-24T15:04:52.869Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/47/4b/9eefa2679f7368d06ebaaf4023d235e5ea376aad4ff2a574e715352bedf8/israeli_finance_scrapers-0.9.4-py3-none-any.whl", hash = "sha256:976117189fd81371ee2f900ddedf42dc74bdeb758779c17982cc81d64a905841", size = 70891, upload-time = "2026-11-02T17:04:06.836Z" },
+    { url = "https://files.pythonhosted.org/packages/2b/52/02cdf868ab20b8a177d60fe8d668fb5a5b93c58ebd292887c62e59d08e0c/israeli_finance_scrapers-0.9.8-py3-none-any.whl", hash = "sha256:a450e9462ac2838bd55b741ba99f8979a35fab987b4b1d3225acd95e49a08d91", size = 72992, upload-time = "2026-12-24T15:04:51.837Z" },
 ]
 
 [[package]]

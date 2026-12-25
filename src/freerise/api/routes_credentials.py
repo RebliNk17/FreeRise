@@ -140,8 +140,8 @@ def login_methods(provider: str) -> list[list[str]]:
 
 
 def optional_fields(provider: str) -> list[str]:
-    """Max's `id` answers the vendored browser engine's ID challenge; the app API never asks."""
-    return [] if ips.enabled(provider) else PROVIDER_CONFIGS[provider].optional_fields
+    """Max's `id`: its site may ask for it after failed logins."""
+    return PROVIDER_CONFIGS[provider].optional_fields
 
 
 def _form_fields(provider: str) -> set[str]:

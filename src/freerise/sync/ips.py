@@ -26,6 +26,7 @@ from israeli_finance_scrapers import (
 from israeli_finance_scrapers import (
     create_scraper as create_ifs_scraper,
 )
+from israeli_finance_scrapers.utils import normalize_currency
 from scraper import ScraperOptions, ScrapingResult
 from scraper.models.account import AccountResult
 from scraper.models.transaction import (
@@ -34,6 +35,7 @@ from scraper.models.transaction import (
     TransactionStatus,
     TransactionType,
 )
+from scraper.utils.proxy import httpx_proxy
 from scraper.utils.transactions import fix_installments
 
 DEFAULT_PROVIDERS = "all"
@@ -67,10 +69,11 @@ _ERROR_MAP: dict[str, str] = {
     "OTP_CANCELED": "GENERAL_ERROR",
     "OTP_TIMEOUT": "OTP_TIMEOUT",
     "ACCOUNT_BLOCKED": "ACCOUNT_BLOCKED",
+    "CHANGE_PASSWORD": "CHANGE_PASSWORD",
     "TOKEN_EXPIRED": "INVALID_PASSWORD",
     "NETWORK_ERROR": "GENERAL_ERROR",
     "PROVIDER_ERROR": "GENERAL_ERROR",
-    "PARSE_ERROR": "GENERAL_ERROR",
+    "PARSING_ERROR": "GENERAL_ERROR",
     "INIT_ERROR": "GENERAL_ERROR",
     "GENERAL_ERROR": "GENERAL_ERROR",
 }
@@ -120,6 +123,7 @@ class IpsScraper:
         ifs_opts = IfsOptions(
             start_date=start_str,
             timeout=float(getattr(self.options, "timeout", 60.0) or 60.0),
+            proxy=httpx_proxy(),
         )
         inner = create_ifs_scraper(ifs_key, self.credentials, ifs_opts)
         inner.on_otp_request = self.on_otp_request
@@ -162,6 +166,23 @@ class IpsScraper:
             return f"{t.identifier}_{inst.number}"  # the vendored (and npm) Max `${arn}_${n}`
         return str(t.identifier)
 
+    def _charged(self, t, account_currency: str) -> tuple[float, str]:
+        """(amount, currency) of the charge itself."""
+        raw = t.raw_data or {}
+        if self.provider_name != "max":
+            return t.charged_amount, account_currency
+        # A pending foreign purchase has no shekel amount yet; the package falls back to the
+        # original one, which would count ¥10,000 as ₪10,000. ₪0 until Max converts it.
+        if (
+            t.status.value == "pending"
+            and (t.original_currency or account_currency) != account_currency
+            and not raw.get("actualPaymentAmount")
+        ):
+            return 0.0, account_currency
+        return t.charged_amount, normalize_currency(
+            raw.get("paymentCurrency"), default=account_currency
+        )
+
     def _map_account(self, a: IfsAccount) -> AccountResult:
         txns: list[Transaction] = []
         for t in a.txns:
@@ -182,6 +203,7 @@ class IpsScraper:
             )
             bdate = t.date[:10] if t.date else ""
             pdate = (t.processed_date[:10] if t.processed_date else bdate) or bdate
+            charged, charged_currency = self._charged(t, a.currency or "ILS")
             txns.append(
                 Transaction(
                     type=t_type,
@@ -190,8 +212,8 @@ class IpsScraper:
                     processed_date=pdate,
                     original_amount=t.original_amount,
                     original_currency=t.original_currency or a.currency or "ILS",
-                    charged_amount=t.charged_amount,
-                    charged_currency=a.currency or "ILS",
+                    charged_amount=charged,
+                    charged_currency=charged_currency,
                     description=t.description,
                     memo=t.memo,
                     identifier=self._identifier(t, inst),
@@ -205,7 +227,9 @@ class IpsScraper:
             account_number=a.account_number,
             transactions=txns,
             balance=a.balance,
-            balance_date=a.balance_date,  # a card's coming charge day (YYYY-MM-DD), when the provider gives one
+            # A card's coming charge day (YYYY-MM-DD), when the provider gives one. Max's balance is
+            # all the credit in use (later installments too), not what is charged on that day.
+            balance_date=None if self.provider_name == "max" else a.balance_date,
             card_frame=a.credit_limit,
         )
 
