@@ -30,7 +30,7 @@ const CHROME =
   (process.platform === 'darwin'
     ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
     : '/opt/google/chrome/chrome');
-const MAX_HOME_PAGE_DATA = 'https://www.max.co.il/api/registered/getHomePageData';
+const MAX_HOME_PAGE_DATA = 'https://onlinelcapi.max.co.il/api/registered/getHomePageData';
 const CAL_LOGIN_ENDPOINT = 'https://connect.cal-online.co.il/col-rest/calconnect/authentication/login';
 const CAL_LOGIN_SITE_ID = '5B5160DD-F84A-4D72-B67E-65891BA194FF';
 const CAL_INIT_ENDPOINT = 'https://api.cal-online.co.il/Authentication/api/account/init';
@@ -280,6 +280,8 @@ async function main() {
     startDate: new Date(`${req.startDate}T00:00:00`),
     futureMonthsToScrape: req.futureMonths ?? 1,
     combineInstallments: false,
+    // Mizrahi reuses a reference number for unrelated transactions, and those overwrote each other.
+    optInFeatures: ['mizrahi:compositeTransactionIdentifier'],
     executablePath: CHROME,
     args: proxy.args,
     storeFailureScreenShotPath: req.screenshotPath || undefined,
