@@ -180,7 +180,7 @@ def _reconcile(session: Session, bill: Transaction) -> BillReconciliation:
     for t in window:
         cur = (t.raw or {}).get("charged_currency")
         if t.id in counted and cur not in (None, "ILS", "₪"):
-            r.suggestions.append(_suggest(t, "חיוב במט״ח — ייתכן שהסכום אינו בש״ח"))
+            r.suggestions.append(_suggest(t, "חיוב במט״ח — הסכום בש״ח הוא הערכה"))
     pending_from = lo - timedelta(days=31)
     for t in sorted(near, key=lambda t: abs(t.processed_date - bill.date)):
         if t.id in counted:

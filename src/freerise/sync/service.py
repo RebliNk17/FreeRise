@@ -20,6 +20,7 @@ from freerise.models import Account, Balance, Credential, SyncRun, Transaction
 from freerise.pension.ingest import ingest_mislaka
 from freerise.sync.dedup import txn_key
 from freerise.sync.demo_provider import make_scraper
+from freerise.sync.fx import foreign, to_ils
 from freerise.sync.otp import OtpTimeout, wait_for_otp
 
 log = logging.getLogger("freerise.sync")
@@ -152,6 +153,7 @@ def _money(x) -> Decimal | None:
 
 
 def _fields(t: ScrapedTxn) -> dict:
+    """`raw` keeps the charge as billed; `amount` ends up in shekels (_billed_ils)."""
     return {
         "date": _date(t.date),
         "processed_date": _date(t.processed_date or t.date),
@@ -198,10 +200,10 @@ def _upsert_account(s: Session, cred: Credential, a: AccountResult) -> Account:
 
 
 def _upsert_txn(
-    s: Session, acc: Account, t: ScrapedTxn, key: str, fresh: set[str]
+    s: Session, acc: Account, t: ScrapedTxn, key: str, fresh: set[str], amount: Decimal
 ) -> tuple[str | None, Transaction]:
     """Returns ("added" | "updated" | None (unchanged), row)."""
-    f = _fields(t)
+    f = _fields(t) | {"amount": amount}
     row = s.scalar(
         select(Transaction).where(Transaction.account_id == acc.id, Transaction.txn_key == key)
     )
@@ -262,6 +264,44 @@ def _no_money_moved(t: ScrapedTxn) -> bool:
     return status != "pending" or (t.original_currency or "ILS") in ("ILS", "₪")
 
 
+def _billed_ils(provider: str, t: ScrapedTxn) -> Decimal:
+    """Max can bill a card in dollars or euros (a foreign-currency account)."""
+    amount = _money(t.charged_amount)
+    return to_ils(amount, t.charged_currency, _date(t.date)) if provider == "max" else amount
+
+
+def _convert_stored(s: Session, acc: Account) -> int:
+    """Max charges stored before _billed_ils existed: foreign amounts counted as shekels.
+
+    Older engines didn't record the billing currency; there an amount equal to the foreign
+    purchase amount was never converted. A converted row matches neither test again."""
+    fixed = 0
+    rows = s.scalars(
+        select(Transaction).where(
+            Transaction.account_id == acc.id,
+            Transaction.amount != 0,
+            Transaction.original_currency.not_in(("ILS", "₪")),
+        )
+    ).all()
+    for row in rows:
+        raw = row.raw or {}
+        if currency := foreign(raw.get("charged_currency")):
+            unconverted = row.amount == _money(raw.get("charged_amount"))
+        else:
+            currency = foreign(row.original_currency)
+            unconverted = row.amount == row.original_amount
+        if not currency or not unconverted:
+            continue
+        try:
+            amount = to_ils(row.amount, currency, row.date)
+        except RuntimeError as e:  # history can wait for the next sync
+            log.warning("stored Max charge not converted: %s", e)
+            break
+        fixed += amount != row.amount
+        row.amount = amount
+    return fixed
+
+
 def _store(
     s: Session, cred: Credential, accounts: list[AccountResult], start: date
 ) -> tuple[int, int]:
@@ -283,7 +323,7 @@ def _store(
             keyed.append((t, key))
         fresh = {k for _, k in keyed}
         for t, key in keyed:
-            r, row = _upsert_txn(s, acc, t, key, fresh)
+            r, row = _upsert_txn(s, acc, t, key, fresh, _billed_ils(cred.provider, t))
             added += r == "added"
             updated += r == "updated"
             s.flush()
@@ -298,6 +338,8 @@ def _store(
                 Transaction.id.not_in(touched),
             )
         )
+        if cred.provider == "max":
+            updated += _convert_stored(s, acc)
         if a.balance is not None:
             as_of = datetime.fromisoformat(a.balance_date) if a.balance_date else _now()
             if as_of.tzinfo is None:

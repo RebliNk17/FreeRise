@@ -3,8 +3,16 @@
   "private": true,
   "type": "module",
   "description": "Runs israeli-bank-scrapers for the FreeRise sync worker over a JSON-lines stdio protocol.",
-  "engines": { "node": ">=22.22.2" },
+  "engines": {
+    "node": ">=22.22.2"
+  },
   "dependencies": {
     "israeli-bank-scrapers": "6.12.2"
+  },
+  "overrides": {
+    "@puppeteer/browsers": "3.3.3",
+    "chromium-bidi": {
+      "zod": "4.6.7"
+    }
   }
 }
