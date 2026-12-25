@@ -244,7 +244,11 @@ def history(session: Session, cycle: Cycle, n: int = HISTORY) -> list[CycleSumma
 
 
 def usual_variable(hist: list[CycleSummary]) -> Decimal:
-    """Variable spending in a usual month: the median past cycle (0 without history)."""
+    """Variable spending in a usual month: the median past cycle (0 without history). A short
+    history usually starts in the middle of a month, so its first one (the last here) is left
+    out when there are others."""
+    if 1 < len(hist) < HISTORY:
+        hist = hist[:-1]
     return Decimal(median(_group(s, "variable").total for s in hist)) if hist else Decimal(0)
 
 
@@ -255,10 +259,11 @@ def projected_spending(
 
     The pace mixes this cycle's own with a usual month's (`usual`), this cycle's counting more
     with every day behind it. In its own pace a purchase counts up to `share` of a usual month
-    (a large refund too). With no usual month to go by, it's just this cycle's pace."""
+    (a large refund too), or of this one if it's already past that. With no usual month to go
+    by, it's just this cycle's pace."""
     spent = sum(amounts, Decimal(0))
     if usual > 0:
-        cap = usual * share
+        cap = max(usual, spent) * share
         own = sum((max(-cap, min(x, cap)) for x in amounts), Decimal(0)) / elapsed
         pace = (own * elapsed + usual / days * (days - elapsed)) / days
     else:

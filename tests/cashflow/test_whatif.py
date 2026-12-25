@@ -3,7 +3,13 @@ from decimal import Decimal
 from itertools import pairwise
 
 from freerise.cashflow.cycles import cycle_by_label
-from freerise.cashflow.plan import CyclePlan, WeekPlan, projected_month_end, projected_spending
+from freerise.cashflow.plan import (
+    CyclePlan,
+    WeekPlan,
+    projected_month_end,
+    projected_spending,
+    usual_variable,
+)
 from freerise.cashflow.summary import CycleSummary, GroupSummary
 from freerise.cashflow.whatif import what_if
 
@@ -52,7 +58,7 @@ def _hist(*variable):
 
 
 def test_projected_month_end_mixes_this_cycle_with_past_ones():
-    hist = _hist(3100, 6200, 1000)  # median 3100 / 31 = 100 a day
+    hist = _hist(3100, 6200, 1000, 3100, 3100, 3000)  # median 3100 / 31 = 100 a day
     p = _plan(*[Decimal(200)] * 10)  # by day 10: 200 a day
     # 10 days of 31 at 200, 21 at 100: the pace for the 21 days left
     pace = (Decimal(200) * 10 + Decimal(100) * 21) / 31
@@ -73,11 +79,24 @@ def test_one_big_purchase_is_not_projected_again():
     without = _plan(*small)
     for day in range(10, 32):  # from the first day on
         a, b = (projected_month_end(p, date(2026, 10, day), hist) for p in (fridge, without))
-        # it costs what it cost, and at most a tenth of a usual month more
-        assert 3000 <= b - a <= 3000 + 310
+        # it costs what it cost, and at most a tenth of the month more
+        assert 3000 <= b - a <= 3000 + 380
     # and the forecast moves smoothly: a quiet day is worth about two usual days, never thousands
     ends = [projected_month_end(fridge, date(2026, 10, d), hist) for d in range(12, 20)]
     assert all(0 < y - x < 250 for x, y in pairwise(ends))
+
+
+def test_usual_month_of_a_short_history():
+    assert usual_variable(_hist(3000, 5000, 100)) == 4000  # its first month may be a partial one
+    assert usual_variable(_hist(900)) == 900  # better than nothing
+    assert usual_variable(_hist(3000, 5000, 4000, 4000, 4000, 100)) == 4000
+    assert usual_variable([]) == 0
+
+
+def test_much_more_than_usual_is_still_projected():
+    """₪50 a month until the cards were connected: a purchase isn't cut down to ₪5."""
+    end = projected_spending([Decimal(200)] * 15, Decimal(50), 15, 31, Decimal("0.1"))
+    assert 3000 + 1500 < end < 6200
 
 
 def test_projected_spending_refunds():

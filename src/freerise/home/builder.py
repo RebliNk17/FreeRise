@@ -93,7 +93,6 @@ class Summary:
     variable_allowance: Decimal
     month_end: Decimal  # projected cycle end, same number as the Telegram report and insights
     # Its parts, shown on the forecast card: income − fixed (fees too) − variable at its pace.
-    # The pace is past cycles' early in the cycle ("history"), else this cycle's own ("cycle").
     month_end_income: Decimal
     month_end_fixed: Decimal
     month_end_variable: Decimal
