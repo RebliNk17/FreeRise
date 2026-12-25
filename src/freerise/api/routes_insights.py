@@ -4,13 +4,15 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
+from freerise.accounts import account_labels
 from freerise.api.deps import DB, today
 from freerise.api.routes_cashflow import CycleOut
-from freerise.cashflow.cycles import cycle_for, get_start_day
+from freerise.cashflow.cycles import cycle_by_label, cycle_for, get_start_day
 from freerise.cashflow.summary import cycle_summaries
 from freerise.insights.engine import compute_insights, dismiss, run, snooze
 from freerise.insights.history import cycles_before, value_of
 from freerise.insights.progress import progress
+from freerise.insights.year import year_summary
 
 router = APIRouter()
 
@@ -145,4 +147,73 @@ def progress_history(
         categories=[
             CategoryRef(category_id=k, name=v) for k, v in sorted(names.items(), key=lambda x: x[1])
         ],
+    )
+
+
+class YearTotals(BaseModel):
+    income: float
+    spending: float  # without savings deposits
+    savings: float
+    net: float
+
+
+class YearMonthOut(YearTotals):
+    month: int
+    before: float | None  # last year's spending in that month, when they can be compared
+
+
+class YearCategoryOut(BaseModel):
+    category_id: int | None
+    name: str
+    total: float
+    shared: float  # of it, in shared_months
+    before: float  # last year, in shared_months
+
+
+class DataStart(BaseModel):
+    """An account whose data starts after the months that could be compared do."""
+
+    label: str
+    since: date
+
+
+class YearOut(BaseModel):
+    """Complete months only. Last year is compared over shared_months: the ones both years have
+    from all the main accounts."""
+
+    year: int
+    years: list[int]  # to choose from; empty: no complete month yet
+    in_progress: bool
+    months: list[YearMonthOut]
+    totals: YearTotals
+    shared_months: list[int]
+    shared: YearTotals  # this year, in shared_months
+    before: YearTotals  # last year, in shared_months
+    categories: list[YearCategoryOut]  # largest first
+    limited_by: DataStart | None  # why earlier months aren't compared
+    start: date  # of the months counted here, to list their transactions
+    end: date
+
+
+@router.get("/progress/year")
+def get_year(db: DB, year: int | None = None) -> YearOut:
+    try:
+        y = year_summary(db, today(), year)
+    except LookupError:
+        raise HTTPException(404, "no data for this year") from None
+    labels, start_day = account_labels(db), get_start_day(db)
+    months = [m.month for m in y.months] or [1, 12]
+    return YearOut(
+        year=y.year,
+        years=y.years,
+        in_progress=y.in_progress,
+        months=[YearMonthOut(month=m.month, before=m.before, **vars(m.totals)) for m in y.months],
+        totals=YearTotals(**vars(y.totals)),
+        shared_months=y.shared_months,
+        shared=YearTotals(**vars(y.shared)),
+        before=YearTotals(**vars(y.before)),
+        categories=[YearCategoryOut(**vars(c)) for c in y.categories],
+        limited_by=y.limited_by and DataStart(label=labels[y.limited_by[0]], since=y.limited_by[1]),
+        start=cycle_by_label(y.year, months[0], start_day).start,
+        end=cycle_by_label(y.year, months[-1], start_day).end,
     )
