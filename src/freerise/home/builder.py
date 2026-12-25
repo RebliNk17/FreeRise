@@ -31,7 +31,7 @@ from freerise.cashflow.plan import (
     cycle_plan,
     projected_month_end,
     split_by_days,
-    uses_history_pace,
+    usual_variable,
     week_spans,
 )
 from freerise.cashflow.savings import monthly_total, plan_statuses
@@ -93,11 +93,11 @@ class Summary:
     variable_allowance: Decimal
     month_end: Decimal  # projected cycle end, same number as the Telegram report and insights
     # Its parts, shown on the forecast card: income − fixed (fees too) − variable at its pace.
-    # The pace is past cycles' early in the cycle ("history"), else this cycle's own ("cycle").
     month_end_income: Decimal
     month_end_fixed: Decimal
     month_end_variable: Decimal
-    month_end_pace: Literal["history", "cycle"]
+    # "mixed": this cycle's pace with past ones'; "cycle": no past to go by
+    month_end_pace: Literal["mixed", "cycle"]
 
 
 @dataclass
@@ -616,7 +616,7 @@ def build_home(session: Session, cycle: Cycle, today: date) -> Home:
             plan.expected_income,
             plan.expected_fixed,
             plan.expected_income - plan.expected_fixed - end,  # so the parts add up to `end`
-            "history" if uses_history_pace(plan, today, past) else "cycle",
+            "mixed" if usual_variable(past) > 0 else "cycle",
         )
 
     # Tracked categories

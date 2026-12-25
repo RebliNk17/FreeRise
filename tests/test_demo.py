@@ -79,12 +79,21 @@ def test_demo_seed_moved_card(session):
     assert item.status == "confirmed"
 
 
+def test_demo_seed_has_subscriptions(session):
+    from freerise.forecast.subscriptions import subscriptions
+
+    seed_demo(session, TODAY, "demo-demo-demo")
+    subs = {x.label: x for x in subscriptions(session, TODAY) if x.kind == "subscription"}
+    assert {"הולמס פלייס", "NETFLIX.COM", "SPOTIFY"} <= subs.keys()
+    assert subs["NETFLIX.COM"].rise_yearly == 180
+
+
 def test_demo_seed_triggers_insights(session):
     from freerise.insights.engine import run
     from freerise.insights.progress import progress
 
     seed_demo(session, TODAY, "demo-demo-demo")
     kinds = {i.kind for i in run(session, TODAY)}
-    assert {"idle_cash", "category_up", "fees", "unknown_card"} <= kinds
+    assert {"idle_cash", "category_up", "fees", "unknown_card", "price_increase"} <= kinds
     p = progress(session, TODAY)
     assert len(p.cycles) == 6 and p.increases and p.decreases

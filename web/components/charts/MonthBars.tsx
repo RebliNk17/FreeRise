@@ -41,6 +41,7 @@ export function MonthBars({
   ariaLabel,
   height = 176,
   currentKey,
+  expectedFill = "var(--sunken)",
 }: {
   data: MonthDatum[];
   kind?: "net" | "amount";
@@ -52,6 +53,8 @@ export function MonthBars({
   height?: number;
   /** The month in progress / being viewed: drawn with a sun outline. */
   currentKey?: string;
+  /** The bars behind; stronger when they're data of their own (last year), not a target. */
+  expectedFill?: string;
 }) {
   const [picked, setPicked] = useState<number | null>(null);
   const anim = useMountAnimation();
@@ -105,7 +108,7 @@ export function MonthBars({
                 const d = payload?.[0]?.payload as MonthDatum | undefined;
                 return active && d ? <TooltipCard title={d.full} rows={rows(d)} /> : null;
               }} isAnimationActive={false} />
-            {hasExpected && <Bar dataKey="expected" fill="var(--sunken)" stroke="var(--border)" radius={[8, 8, 8, 8]} isAnimationActive={false} onClick={(_, i) => setPicked(i)} />}
+            {hasExpected && <Bar dataKey="expected" fill={expectedFill} stroke="var(--border)" radius={[8, 8, 8, 8]} isAnimationActive={false} onClick={(_, i) => setPicked(i)} />}
             <Bar
               dataKey="value"
               radius={[8, 8, 8, 8]}

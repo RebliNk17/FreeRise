@@ -34,7 +34,7 @@ export type Action = { icon: React.ReactNode; label: string; run: () => void; va
 
 const IGNORE_CATEGORY = "להתעלם";
 
-type Mode = null | "note" | "fixed" | "cycle" | "split" | "review" | { groups: Group[]; title: string; remember: boolean };
+type Mode = null | "note" | "fixed" | "cycle" | "split" | "review" | { groups: Group[]; title: string; remember: boolean; notFixed?: boolean };
 
 export function TxnSheet({ t, onClose }: { t: Txn; onClose: () => void }) {
   const { mutate, data } = useHome();
@@ -43,15 +43,16 @@ export function TxnSheet({ t, onClose }: { t: Txn; onClose: () => void }) {
   // "לבדוק עם <the other one>": anyone but this card's holder; one person → a shared "לבדיקה" flag.
   const other = people.length > 1 ? (people.find((p) => p !== t.account_holder) ?? people[0]) : null;
 
-  /** all: also every past and future transaction of this merchant (rule + PUT /categories/merchant). */
-  async function setCategory(category_id: number, all: boolean) {
+  /** all: also every past and future transaction of this merchant (rule + PUT /categories/merchant).
+   * notFixed: and it isn't a fixed expense (only refiled, a recurring charge stays one). */
+  async function setCategory(category_id: number, all: boolean, notFixed = false) {
     const c = (await loadCategories().catch(() => [] as Category[])).find((x) => x.id === category_id);
     const merchant = all && t.merchant_key ? t.merchant_key : null;
     onClose();
     mutate(
       (d) => mapTxns(d, (x) => (x.id === t.id || (merchant && x.merchant_key === merchant) ? (c?.group === "ignore" ? null : { ...x, category_id, category_name: c?.name ?? null, group: c?.group ?? x.group }) : x)),
       async () => {
-        await send("PUT", `/transactions/${t.id}/category`, { category_id, remember: false, apply_to_past: false });
+        await send("PUT", `/transactions/${t.id}/category`, { category_id, remember: false, apply_to_past: false, not_fixed: notFixed });
         if (merchant) await send("PUT", "/categories/merchant", { merchant_key: merchant, category_id, apply_to_past: true });
       },
     );
@@ -85,7 +86,7 @@ export function TxnSheet({ t, onClose }: { t: Txn; onClose: () => void }) {
     });
   else actions.push({ icon: <MessageCircleQuestion size={18} />, label: other ? `לבדוק עם ${other}` : "לסמן לבדיקה", tone: "sun", run: () => setMode("review") });
   if (!split) actions.push({ icon: <Split size={18} />, label: "פיצול ההוצאה", run: () => setMode("split") });
-  if (!split && t.group === "fixed") actions.push({ icon: <Repeat size={18} />, label: "זו לא הוצאה קבועה", run: () => setMode({ groups: ["variable"], title: "לאיזו קטגוריה משתנה?", remember: true }) });
+  if (!split && t.group === "fixed") actions.push({ icon: <Repeat size={18} />, label: "זו לא הוצאה קבועה", run: () => setMode({ groups: ["variable"], title: "לאיזו קטגוריה משתנה?", remember: true, notFixed: true }) });
   if (!split && t.group === "variable") actions.push({ icon: <Repeat size={18} />, label: "זו הוצאה קבועה", run: () => setMode({ groups: ["fixed"], title: "לאיזו קטגוריה קבועה?", remember: true }) });
   // The sheet's one primary action (full-width button under the list).
   const primary: Action | null =
@@ -193,7 +194,7 @@ export function TxnSheet({ t, onClose }: { t: Txn; onClose: () => void }) {
               onSave={(expected_day, expected_amount) => request((x) => x, () => send("POST", `/transactions/${t.id}/fixed-income`, { expected_day, expected_amount }))}
             />
           ) : mode ? (
-            <CategoryForm key={mode.title} {...mode} merchant={t.merchant_key ? t.description : null} current={t.category_id} onCancel={() => setMode(null)} onSave={setCategory} />
+            <CategoryForm key={mode.title} {...mode} merchant={t.merchant_key ? t.description : null} current={t.category_id} onCancel={() => setMode(null)} onSave={(id, all) => setCategory(id, all, mode.notFixed)} />
           ) : (
             <>
               <ActionList items={actions} />

@@ -1,6 +1,5 @@
 """ "My progress": how the last complete cycles went, and which categories moved."""
 
-from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -9,12 +8,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from freerise.cashflow.cycles import Cycle, cycle_for, get_start_day, next_cycle
-from freerise.cashflow.summary import UNCATEGORIZED, CycleSummary, cycle_summaries
+from freerise.cashflow.summary import CycleSummary, cycle_summaries
 from freerise.insights.engine import group_total, history
+from freerise.insights.year import category_totals
 from freerise.models import Account, Transaction
 from freerise.view import counted
-
-SPENDING = ("fixed", "variable")
 
 
 @dataclass
@@ -45,15 +43,7 @@ def _avg(xs) -> Decimal:
 
 
 def _cat_avgs(sums: list[CycleSummary]) -> dict[int | None, tuple[str, Decimal]]:
-    tot: dict[int | None, Decimal] = defaultdict(Decimal)
-    names = {}
-    for s in sums:
-        for g in s.groups:
-            if g.group in SPENDING:
-                for c in g.categories:
-                    tot[c.category_id] += c.total
-                    names[c.category_id] = c.name or UNCATEGORIZED
-    return {k: (names[k], v / len(sums)) for k, v in tot.items()}
+    return {k: (name, v / len(sums)) for k, (name, v) in category_totals(sums).items()}
 
 
 def category_changes(hist: list[CycleSummary]) -> list[CategoryChange]:

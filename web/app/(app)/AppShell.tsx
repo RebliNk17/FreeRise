@@ -12,6 +12,7 @@ import {
   MessagesSquare,
   PiggyBank,
   Receipt,
+  Repeat,
   Search,
   Settings,
   Target,
@@ -38,6 +39,7 @@ const TABS: NavLink[] = [
 
 const MORE: NavLink[] = [
   { href: "/plans", label: "יעדי חיסכון", icon: Target },
+  { href: "/subscriptions", label: "מנויים", icon: Repeat },
   { href: "/cost", label: "חיפוש הוצאות", icon: Receipt },
   { href: "/whatif", label: "תרחישים", icon: FlaskConical },
   { href: "/chat", label: "שאל אותי על התזרים", icon: MessagesSquare },
